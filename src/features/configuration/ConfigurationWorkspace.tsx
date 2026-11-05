@@ -311,7 +311,7 @@ export function ConfigurationWorkspace({
                     ))}
                   <a
                     className="text-sm text-fg underline focus-visible:outline-2 focus-visible:outline-accent"
-                    href={shellNavigationHref({ page: "ssh" })}
+                    href={shellNavigationHref({ page: "git-ssh", configurationTab: "ssh" })}
                     onClick={(e) => {
                       if (onNavigate && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
                         e.preventDefault();

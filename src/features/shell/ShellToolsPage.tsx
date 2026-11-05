@@ -219,20 +219,43 @@ function ToolCard({ tool, slice, preparing, onOpen, onUse, onInstall, onRetry }:
 
 interface Props {
   overview: ToolsOverviewState;
-  installOpen: boolean;
-  terminalDisabled: boolean;
   onOpenTool: (tool: ToolKind, trigger: HTMLButtonElement) => void;
   /** The card Use whose switch is being prepared. */
   preparingUse: Preparing;
   onUse: (tool: ToolKind, root: string) => void;
-  onInstall: (tool?: ToolKind) => void;
+  onInstall: (tool: ToolKind) => void;
   onRescan: () => void;
-  onOpenTerminal: () => void;
   /** What Use on a card led to, since a card has nowhere of its own to say it. */
   notice: ReactNode;
+  otherTools: ReactNode;
 }
 
-export function ShellToolsPage({ overview, installOpen, terminalDisabled, onOpenTool, preparingUse, onUse, onInstall, onRescan, onOpenTerminal, notice }: Props) {
+export function ShellToolsPageCommands({ rescanning, terminalDisabled, onOpenTerminal, onRescan, onInstall }: {
+  rescanning: boolean;
+  terminalDisabled: boolean;
+  onOpenTerminal: () => void;
+  onRescan: () => void;
+  onInstall: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t("desktop_shell.command_bar")}>
+      <Button variant="secondary" size="sm" onClick={onOpenTerminal} disabled={terminalDisabled}>
+        {t("tools.open_terminal")}
+      </Button>
+      <Button variant="secondary" size="sm" icon="refresh" aria-disabled={rescanning}
+        className={rescanning ? "text-dim cursor-not-allowed" : ""}
+        onClick={() => { if (!rescanning) onRescan(); }}>
+        {rescanning ? t("desktop_shell.rescanning") : t("desktop_shell.rescan")}
+      </Button>
+      <Button variant="primary" size="sm" icon="plus" onClick={onInstall}>
+        {t("desktop_shell.install_tool")}
+      </Button>
+    </div>
+  );
+}
+
+export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onInstall, onRescan, notice, otherTools }: Props) {
   const { t } = useI18n();
   const [sdksOpen, setSdksOpen] = useState(false);
   const visibleTools = OVERVIEW_TOOL_KINDS.filter((tool) =>
@@ -244,7 +267,7 @@ export function ShellToolsPage({ overview, installOpen, terminalDisabled, onOpen
   return (
     <div className="shell-scroll @container">
       <p className="mt-3 text-muted">{pageSummary(t, overview)}</p>
-      <div className="shell-tools-toolbar" role="toolbar" aria-label={t("desktop_shell.command_bar")}>
+      <div className="shell-tools-toolbar">
         <label className="shell-search">
           <span className="sr-only">{t("desktop_shell.search_label")}</span>
           <input
@@ -258,25 +281,6 @@ export function ShellToolsPage({ overview, installOpen, terminalDisabled, onOpen
             className="h-8 w-full rounded-control border border-rim-subtle bg-field px-2.5 hover:border-rim"
           />
         </label>
-        <Button variant="secondary" size="sm" onClick={onOpenTerminal} disabled={terminalDisabled}>
-          {t("tools.open_terminal")}
-        </Button>
-        {/* Not `disabled`, which would throw keyboard focus away for the length of the scan. */}
-        <Button
-          variant="secondary"
-          size="sm"
-          icon="refresh"
-          aria-disabled={overview.rescanning}
-          className={overview.rescanning ? "text-dim cursor-not-allowed" : ""}
-          onClick={() => {
-            if (!overview.rescanning) onRescan();
-          }}
-        >
-          {overview.rescanning ? t("desktop_shell.rescanning") : t("desktop_shell.rescan")}
-        </Button>
-        <Button variant="primary" size="sm" icon="plus" aria-pressed={installOpen} onClick={() => onInstall()}>
-          {t("desktop_shell.install_tool")}
-        </Button>
       </div>
 
       {overview.accountError && (
@@ -325,6 +329,7 @@ export function ShellToolsPage({ overview, installOpen, terminalDisabled, onOpen
           </div>
         </div>
       </section>
+      {otherTools}
     </div>
   );
 }

@@ -172,6 +172,7 @@ export interface UninstallPlan {
   needsReplacement: boolean;
   replacements: ToolInstallationView[];
   affectedProfiles: string[];
+  possiblyAffectedProfiles?: string[];
   gradleHint: boolean;
   noConfirmation: boolean;
 }
@@ -204,6 +205,7 @@ export interface ProfileMatchStatus {
 
 export interface MissingPin {
   pin: ProfileToolPin;
+  reason?: "legacyPython";
   /** What Whichcraft would install, or null when it cannot. */
   installVersion: string | null;
   downloadBytes: number | null;
@@ -219,5 +221,5 @@ export interface PathCleanupPlan extends ToolApplyPlan {
 export interface UnfinishedUninstall {
   id: string;
   startedAt: string;
-  installation: ToolInstallationRef;
+  installation: ToolInstallationRef | import("../catalog/types").ManagedInstallation;
 }

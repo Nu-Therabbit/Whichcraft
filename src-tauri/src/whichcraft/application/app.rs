@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
+use crate::whichcraft::application::catalog::INSTALLATION_WRITE;
 use crate::whichcraft::application::path_cleanup::{build_path_cleanup_plan, PathCleanupPlan};
 use crate::whichcraft::application::profiles::{plan_profile_apply, profile_status};
 use crate::whichcraft::application::recovery::{
@@ -29,8 +30,10 @@ use crate::whichcraft::application::uninstall::{
     uninstall, PlanInputs, UninstallPlan, UninstallPorts,
 };
 use crate::whichcraft::application::update::{install_and_plan, UpdateResult};
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::profiles::{
-    missing_pins, profiles_using, repoint_profiles, MissingPin, ProfileMatchStatus, ToolProfile,
+    missing_pins, profiles_using, repoint_profiles, tool_ref_for_pin, MissingPin,
+    ProfileMatchStatus, ToolProfile,
 };
 use crate::whichcraft::domain::settings::WhichcraftSettings;
 use crate::whichcraft::domain::uninstall::{UninstallOutcome, UninstallRecord};
@@ -256,7 +259,8 @@ impl<B: EnvBackend> App<B> {
     }
 
     pub fn remote_versions(&self, tool: ToolKind) -> Result<Vec<RemoteVersion>, WhichcraftError> {
-        self.tool_manager()?.list_remote(tool)
+        self.tool_manager()?
+            .list_remote(&ManagedToolRef::integrated(tool)?)
     }
 
     pub fn download_size(
@@ -264,7 +268,9 @@ impl<B: EnvBackend> App<B> {
         tool: ToolKind,
         version: &str,
     ) -> Result<DownloadSize, WhichcraftError> {
-        let download_bytes = self.tool_manager()?.download_size(tool, version)?;
+        let download_bytes = self
+            .tool_manager()?
+            .download_size(&ManagedToolRef::integrated(tool)?, version)?;
         Ok(DownloadSize {
             download_bytes,
             disk_bytes: download_bytes.and_then(|b| estimated_disk_bytes(tool, b)),
@@ -272,7 +278,12 @@ impl<B: EnvBackend> App<B> {
     }
 
     pub fn install(&self, tool: ToolKind, version: &str) -> Result<PathBuf, WhichcraftError> {
-        let result = self.installing_manager()?.install(tool, version);
+        let _guard = INSTALLATION_WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = self
+            .installing_manager()?
+            .install(&ManagedToolRef::integrated(tool)?, version);
         self.catalogs.invalidate();
         result
     }
@@ -283,12 +294,15 @@ impl<B: EnvBackend> App<B> {
         tool: ToolKind,
     ) -> Result<Vec<UpdateCandidate>, WhichcraftError> {
         let views = self.list_tools(tool)?;
-        let remote = self.tool_manager()?.list_remote(tool)?;
+        let remote = self.remote_versions(tool)?;
         Ok(update_candidates(tool, &views, &remote))
     }
 
     /// Installs the newer release beside the old one and returns the plan to switch to it.
     pub fn update(&self, tool: ToolKind, version: &str) -> Result<UpdateResult, WhichcraftError> {
+        let _guard = INSTALLATION_WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let manager = self.installing_manager()?;
         let result = install_and_plan(
             &self.env,
@@ -296,7 +310,7 @@ impl<B: EnvBackend> App<B> {
             &*self.ids,
             tool,
             version,
-            |tool, version| manager.install(tool, version),
+            |tool, version| manager.install(&ManagedToolRef::integrated(tool)?, version),
         );
         self.catalogs.invalidate();
         result
@@ -351,6 +365,9 @@ impl<B: EnvBackend> App<B> {
 
     /// Installs every missing pin; the caller then plans and applies the profile as usual.
     pub fn install_missing(&self, profile: &ToolProfile) -> Result<(), WhichcraftError> {
+        let _guard = INSTALLATION_WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let missing = self.profile_missing(profile)?;
         let not_installable: Vec<String> = missing
             .iter()
@@ -365,8 +382,11 @@ impl<B: EnvBackend> App<B> {
         }
         let manager = self.installing_manager()?;
         let result = missing.iter().try_for_each(|m| {
+            let tool = tool_ref_for_pin(&m.pin).ok_or_else(|| {
+                WhichcraftError::InvalidInput("Profile release is unavailable".into())
+            })?;
             manager
-                .install(m.pin.tool, m.install_version.as_deref().unwrap_or_default())
+                .install(&tool, m.install_version.as_deref().unwrap_or_default())
                 .map(|_| ())
         });
         self.catalogs.invalidate();
@@ -471,6 +491,9 @@ impl<B: EnvBackend> App<B> {
         root: &Path,
         replacement: Option<&ToolApplyPlan>,
     ) -> Result<UninstallOutcome, WhichcraftError> {
+        let _guard = INSTALLATION_WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let plan = self.plan_uninstall(tool, root)?;
         let outcome = uninstall(
             &plan,

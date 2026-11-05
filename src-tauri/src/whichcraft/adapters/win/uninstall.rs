@@ -285,7 +285,7 @@ impl Uninstaller for WinUninstaller {
     fn uninstall_managed(
         &self,
         store: &Path,
-        tool: ToolKind,
+        tool: &crate::whichcraft::domain::managed_tool::ManagedToolRef,
         mise_version: &str,
     ) -> Result<(), WhichcraftError> {
         let manager = MiseToolManager::with_runner(ProcessMiseRunner::for_maintenance(store));

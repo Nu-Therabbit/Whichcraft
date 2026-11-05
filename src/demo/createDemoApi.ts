@@ -115,6 +115,13 @@ export function createDemoApi(
 
   return {
     getLaunchOptions: async () => options,
+    listCatalog: async () => [],
+    downloadCatalogEngine: async () => {},
+    catalogVersions: async () => [],
+    catalogSize: async () => ({ downloadBytes: null, diskBytes: null }),
+    installCatalog: async () => ({ status: "failed", reason: "other", message: "Installation is unavailable in the demo" }),
+    otherTools: async () => [],
+    uninstallCatalog: async () => ({ status: "blocked", reason: "Removal is unavailable in the demo" }),
     getEnvVars: async () => snapshotToVars(current),
     getUnsupportedEnvValues: async () => [],
     setEnvVar: async (name, value, valueKind, scope) => {

@@ -67,13 +67,14 @@ impl Uninstaller for FakeUninstaller {
     fn uninstall_managed(
         &self,
         store: &Path,
-        tool: ToolKind,
+        tool: &crate::whichcraft::domain::managed_tool::ManagedToolRef,
         mise_version: &str,
     ) -> Result<(), WhichcraftError> {
-        self.managed
-            .lock()
-            .unwrap()
-            .push((store.to_path_buf(), tool, mise_version.to_string()));
+        self.managed.lock().unwrap().push((
+            store.to_path_buf(),
+            tool.integrated_kind().expect("integrated uninstall"),
+            mise_version.to_string(),
+        ));
         if let Some(folder) = self.removes.lock().unwrap().as_ref() {
             self.remove(folder);
         }

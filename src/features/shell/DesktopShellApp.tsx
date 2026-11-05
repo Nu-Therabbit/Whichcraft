@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfigurationProvider } from "../configuration/useConfiguration";
-import {
-  ConfigurationWorkspace,
-  ConfigurationOperationBanner,
-} from "../configuration/ConfigurationWorkspace";
+import { ConfigurationOperationBanner } from "../configuration/ConfigurationWorkspace";
 import { UninstallSection } from "../../components/ToolsPanel/UninstallSection";
 import { IconButton } from "../../components/ui/IconButton";
 import { Modal } from "../../components/ui/Modal";
@@ -14,20 +11,26 @@ import { useAppServices } from "../../composition/AppServicesContext";
 import { useI18n } from "../../hooks/useI18n";
 import { useTheme } from "../../hooks/useTheme";
 import type { ToolKind } from "../tools/types";
+import { CatalogWorkspace, type CatalogFilter } from "../catalog/CatalogWorkspace";
+import { CatalogEnginePrompt } from "../catalog/CatalogEnginePrompt";
+import { CatalogVersionPicker } from "../catalog/CatalogVersionPicker";
+import { OtherTools } from "../catalog/OtherTools";
+import type { CatalogTool } from "../catalog/types";
+import { useCatalog } from "../catalog/useCatalog";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 import { type InventorySummary, summarizeInventory } from "./toolOverviewModel";
 import { ShellAppliedNotice, useAppliedVersion } from "./ShellAppliedNotice";
 import { ShellEnvironmentWorkspace } from "./ShellEnvironmentWorkspace";
+import { ShellConfigurationWorkspace } from "./ShellConfigurationWorkspace";
 import { ShellAppHeaderActions } from "./ShellAppHeaderActions";
 import { ShellAppRecoveryBanner } from "./ShellAppRecoveryBanner";
 import { ShellPlanReview } from "./ShellPlanReview";
 import { ShellRegistryErrorBanner } from "./ShellRegistryErrorBanner";
-import { ShellInstallView } from "./ShellInstallView";
 import { ShellProfilesWorkspace } from "./ShellProfilesWorkspace";
 import { ShellSettingsView } from "./ShellSettingsView";
 import { ShellSidebar } from "./ShellSidebar";
 import { ShellToolSheet } from "./ShellToolSheet";
-import { ShellToolsPage } from "./ShellToolsPage";
+import { ShellToolsPage, ShellToolsPageCommands } from "./ShellToolsPage";
 import { ShellUndoResult } from "./ShellUndoResult";
 import { EnvironmentProvider } from "../environment/EnvironmentContext";
 import { ShellEnvironmentUiProvider } from "./ShellEnvironmentUiContext";
@@ -97,9 +100,25 @@ function focusCard(tool: ToolKind) {
 function DesktopShellAppInner() {
   const services = useAppServices();
   const coordination = useWriteCoordinator();
-  const { page, envTab, installOpen, goPage, goEnvTab, navigate } = useShellNavigation();
+  const { page, envTab, configurationTab, catalogTool, goPage, goEnvTab, goConfigurationTab, openCatalogTool, backToCatalog } = useShellNavigation();
   const shellTools = useTools();
   const overview = useToolsOverview(services.tools, services.environment, coordination);
+  const [sheetPicker, setSheetPicker] = useState<ToolKind | null>(null);
+  const [pickerBusy, setPickerBusy] = useState(false);
+  const catalog = useCatalog(services.tools, coordination, page === "catalog" || sheetPicker !== null);
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>("all");
+  const browsePosition = useRef<{ top: number; short: string | null }>({ top: 0, short: null });
+  const [catalogLatest, setCatalogLatest] = useState<Record<string, string | null>>({});
+  const [unavailableReleases, setUnavailableReleases] = useState<Record<string, string[]>>({});
+  const markUnavailable = useCallback((short: string, token: string) => {
+    setUnavailableReleases((previous) => ({ ...previous, [short]: [...(previous[short] ?? []), token] }));
+  }, []);
+  const onCatalogLatest = useCallback((short: string, latest: string | null) => {
+    setCatalogLatest((previous) => ({ ...previous, [short]: latest }));
+  }, []);
+  const [otherTarget, setOtherTarget] = useState<string | null>(null);
+  const clearOtherTarget = useCallback(() => setOtherTarget(null), []);
   // A switch started from a tool's card waits here until that tool's store has caught up. The page stays where it is.
   const [pendingUse, setPendingUse] = useState<{ tool: ToolKind; root: string; reads: number } | null>(null);
   /** The card Use last clicked, shown as preparing until its plan is built. */
@@ -134,7 +153,7 @@ function DesktopShellAppInner() {
   const activePage: ShellPage = page;
   const inventory = summarizeInventory(Object.values(overview.byTool), overview);
   const thisPc = THIS_PC_STATE[inventory.kind];
-  const statusLine = shellStatusLine(t, shellTools.state);
+  const statusLine = pickerBusy ? t("desktop_shell.status_installing") : shellStatusLine(t, shellTools.state);
   const inventoryLine = inventoryStatusLine(t, inventory);
   const inspectedTool = overview.detailOpen ? overview.selectedTool : null;
   const openTool = activePage === "tools" ? inspectedTool : null;
@@ -146,8 +165,8 @@ function DesktopShellAppInner() {
 
   // Once the review is up or the user has moved on, a later error is not this switch's to report.
   useEffect(() => {
-    if (reviewOpen || openTool || installOpen) setShowUseError(false);
-  }, [reviewOpen, openTool, installOpen]);
+    if (reviewOpen || openTool || sheetPicker) setShowUseError(false);
+  }, [reviewOpen, openTool, sheetPicker]);
 
   const preparingUse = pendingUse ?? (plan.building ? cardUse : null);
   useEffect(() => {
@@ -191,6 +210,10 @@ function DesktopShellAppInner() {
   }, [coordination, overview.rescan]);
 
   const closeDetail = overview.closeDetail;
+  const rescanTools = () => {
+    catalog.reloadInventory();
+    void overview.rescan(true).then(() => shellTools.dispatch({ type: "refresh" }));
+  };
   const openToolFrom = useCallback(
     (tool: ToolKind, trigger: HTMLElement) => {
       detailTriggerRef.current = trigger;
@@ -200,12 +223,27 @@ function DesktopShellAppInner() {
     [overview.selectTool],
   );
 
+  const sheetCatalogTool = catalog.registry.status === "ready"
+    ? catalog.registry.value.find((tool) => tool.integrated === sheetPicker)
+    : undefined;
+  const showInstalled = (tool: CatalogTool, root: string) => {
+    if (tool.integrated) {
+      detailTriggerRef.current = null;
+      overview.selectTool(tool.integrated);
+    } else {
+      closeDetail();
+      setOtherTarget(root);
+      catalog.reloadInventory();
+    }
+    goPage("tools");
+  };
+
   const pageTitle =
-    activePage === "git-config"
-      ? t("configuration.git_title")
-      : activePage === "ssh"
-        ? t("configuration.ssh_title")
-        : activePage === "environment"
+    activePage === "catalog"
+      ? t("catalog.title")
+      : activePage === "git-ssh"
+      ? t("desktop_shell.nav_git_ssh")
+      : activePage === "environment"
           ? t("desktop_shell.page_environment")
           : activePage === "profiles"
             ? t("desktop_shell.page_profiles")
@@ -242,18 +280,25 @@ function DesktopShellAppInner() {
 
             <div className="shell-stage">
               <div className="shell-page-frame" inert={openTool !== null}>
-                <header className="shell-header">
+                <header className="shell-header flex-wrap">
                   <h1 ref={pageHeadingRef} tabIndex={-1}>
                     {pageTitle}
                   </h1>
+                  {activePage === "tools" && (
+                    <ShellToolsPageCommands
+                      rescanning={overview.rescanning}
+                      terminalDisabled={shellTools.state.plan.applying}
+                      onOpenTerminal={() => shellTools.dispatch({ type: "openTerminal" })}
+                      onRescan={rescanTools}
+                      onInstall={() => goPage("catalog")}
+                    />
+                  )}
                   <ShellAppHeaderActions />
                 </header>
                 <div key={activePage} className="shell-page">
                   {activePage === "tools" && (
                     <ShellToolsPage
                       overview={overview}
-                      installOpen={installOpen}
-                      terminalDisabled={shellTools.state.plan.applying}
                       onOpenTool={openToolFrom}
                       preparingUse={preparingUse}
                       onUse={(tool, root) => {
@@ -262,15 +307,12 @@ function DesktopShellAppInner() {
                         setPendingUse({ tool, root, reads: toolsWrite.state.reads });
                       }}
                       onInstall={(tool) => {
-                        if (tool) overview.selectTool(tool);
-                        navigate({ page: "tools", installOpen: tool ? true : !installOpen });
+                        overview.selectTool(tool);
+                        setSheetPicker(tool);
                       }}
-                      onRescan={() =>
-                        void overview
-                          .rescan(true)
-                          .then(() => shellTools.dispatch({ type: "refresh" }))
-                      }
-                      onOpenTerminal={() => shellTools.dispatch({ type: "openTerminal" })}
+                      onRescan={rescanTools}
+                      otherTools={<OtherTools inventory={catalog.inventory} reload={catalog.reloadInventory}
+                        target={otherTarget} onFocusTarget={clearOtherTarget} />}
                       notice={
                         !openTool && (
                           <div className="mb-3 flex flex-col gap-3 empty:hidden">
@@ -303,13 +345,21 @@ function DesktopShellAppInner() {
                       }
                     />
                   )}
+                  {activePage === "catalog" && <CatalogWorkspace catalog={catalog} short={catalogTool}
+                    query={catalogQuery} setQuery={(query) => { browsePosition.current.top = 0; setCatalogQuery(query); }}
+                    filter={catalogFilter} setFilter={(filter) => { browsePosition.current.top = 0; setCatalogFilter(filter); }}
+                    browsePosition={browsePosition} latest={catalogLatest} onLatest={onCatalogLatest}
+                    installedCount={(tool) => tool.integrated ? overview.byTool[tool.integrated].installations.length
+                      : catalog.inventory.status === "ready" ? catalog.inventory.value.filter((item) => tool.backends.includes(item.toolRef.backend)).length : 0}
+                    onOpen={openCatalogTool} onBack={backToCatalog} onView={showInstalled} onBusy={setPickerBusy}
+                    unavailable={unavailableReleases} onUnavailable={markUnavailable} />}
                   {activePage === "environment" && (
                     <ShellEnvironmentWorkspace envTab={envTab} onEnvTab={goEnvTab} />
                   )}
                   {activePage === "profiles" && <ShellProfilesWorkspace />}
                   {activePage === "settings" && <ShellSettingsView />}
-                  {(activePage === "git-config" || activePage === "ssh") && (
-                    <ConfigurationWorkspace page={activePage} onNavigate={goPage} />
+                  {activePage === "git-ssh" && (
+                    <ShellConfigurationWorkspace tab={configurationTab} onTab={goConfigurationTab} />
                   )}
                 </div>
               </div>
@@ -319,13 +369,13 @@ function DesktopShellAppInner() {
                 slice={openTool ? overview.byTool[openTool] : null}
                 state={toolsWrite.state}
                 dispatch={toolsWrite.dispatch}
-                blocked={reviewOpen || uninstallOpen || installOpen}
+                blocked={reviewOpen || uninstallOpen || sheetPicker !== null}
                 onClose={closeDetail}
-                onInstall={() => navigate({ page: "tools", installOpen: true })}
+                onInstall={() => { if (openTool) setSheetPicker(openTool); }}
                 notice={appliedNotice}
                 onConfigureGit={() => {
                   closeDetail();
-                  goPage("git-config");
+                  goConfigurationTab("git");
                 }}
               />
             </div>
@@ -346,18 +396,25 @@ function DesktopShellAppInner() {
           </footer>
         </div>
 
-        {activePage === "tools" && (
+        {sheetPicker && (
           <Modal
-            open={installOpen}
-            onClose={() => navigate({ installOpen: false })}
-            ariaLabel={t("desktop_shell.install_pick_heading")}
+            open
+            onClose={() => { if (!pickerBusy) setSheetPicker(null); }}
+            title={t("catalog.add_version")}
             size="lg"
           >
-            <ShellInstallView
-              tool={overview.selectedTool}
-              onPickTool={overview.selectTool}
-              onClose={() => navigate({ installOpen: false })}
-            />
+            <div className="p-4">
+              {catalog.registry.status === "loading" && <p role="status">{t("app.loading")}</p>}
+              {catalog.registry.status === "unavailable" && <CatalogEnginePrompt onReady={catalog.reloadRegistry} />}
+              {catalog.registry.status === "error" && <div className="space-y-2">
+                <p role="alert" className="text-danger">{catalog.registry.message}</p>
+                <button type="button" className="underline" onClick={catalog.reloadRegistry}>{t("catalog.retry")}</button>
+              </div>}
+              {sheetCatalogTool && <CatalogVersionPicker key={sheetCatalogTool.short} tool={sheetCatalogTool}
+                onBusy={setPickerBusy} onLatest={onCatalogLatest}
+                unavailable={unavailableReleases[sheetCatalogTool.short] ?? []} onUnavailable={markUnavailable}
+                onInstalled={() => { setSheetPicker(null); }} />}
+            </div>
           </Modal>
         )}
 

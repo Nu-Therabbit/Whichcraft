@@ -7,6 +7,12 @@ pub const MISE_WINDOWS_X64_SHA256: &str =
 pub const MISE_WINDOWS_X64_EXE_SHA256: &str =
     "d38bd78b63ca1e913e1d55cbd1633b45e9b01f2735ac81b1915f84f75a3eb5cd";
 
+/// Previous engine qualified for offline inventory and removal.
+pub const MISE_MAINTENANCE_PINS: &[(&str, &str)] = &[(
+    "2026.9.18",
+    "18a35dddfc8be4af44ff983333eee94fa482e53586536dcf625f0d66fedf0026",
+)];
+
 pub const VFOX_FLUTTER_PLUGIN_SHA: &str = "835840d23e05bfe0de18ef85cfead412e33c3039";
 
 pub fn mise_download_url() -> String {

@@ -108,12 +108,12 @@ describe("desktop shell tool sheet", () => {
     expect(screen.getByRole("link", { name: /^developer tools/i })).toHaveAttribute("aria-current", "page");
   });
 
-  it("names the open tool on the Tools section while it is folded", async () => {
+  it("names the open tool in Quick access while it is folded", async () => {
     renderShell({ listToolInstallations: javaOnly });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^Java,/ }));
     await sheet();
-    const section = screen.getByRole("button", { name: /^Tools/ });
+    const section = screen.getByRole("button", { name: /^Quick access/ });
     expect(section).not.toHaveTextContent("Java");
     await user.click(section);
     expect(section).toHaveAttribute("aria-expanded", "false");
@@ -325,20 +325,19 @@ describe("desktop shell appearance", () => {
     expect(screen.getByRole("radio", { name: "Plum" })).toBeChecked();
   });
 
-  it("keeps the header's theme toggle and Settings in step", async () => {
+  it("sets the theme from Settings", async () => {
     localStorage.setItem("whichcraft-theme", "dark");
     renderShell({ listToolInstallations: javaOnly });
     const user = userEvent.setup();
     await screen.findByTestId("shell-settings-ready");
     expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
 
-    await user.click(screen.getByRole("button", { name: /toggle theme/i }));
+    expect(screen.queryByRole("button", { name: /toggle theme/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Light" }));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Light" })).toBeChecked());
     expect(document.documentElement).toHaveClass("light");
 
     await user.click(screen.getByRole("radio", { name: "Dark" }));
     expect(document.documentElement).toHaveClass("dark");
-    await user.click(screen.getByRole("button", { name: /toggle theme/i }));
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Light" })).toBeChecked());
   });
 });

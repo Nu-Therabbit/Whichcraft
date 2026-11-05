@@ -14,7 +14,7 @@ export type InvalidationScope =
 export type EnvironmentWriteKind = "apply-staged" | "apply-external-diff";
 export type ConfigurationWriteKind = "apply" | "undo" | "recovery";
 
-export type ToolsWriteKind = "apply-plan" | "undo" | "recovery" | "uninstall";
+export type ToolsWriteKind = "apply-plan" | "undo" | "recovery" | "install" | "uninstall";
 
 export type WriteOutcome = "success" | "failure" | "cancel";
 

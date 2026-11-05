@@ -13,6 +13,7 @@ import { reduce } from "../features/tools/reduce";
 /** An API whose every call fails unless a test provides it, so unexpected calls show up. */
 export function fakeApi(overrides: Partial<WhichcraftApi>): WhichcraftApi {
   const base = {
+    otherTools: vi.fn(async () => []),
     configurationOperation: vi.fn(async () => null),
     getEnvVars: vi.fn(async () => []),
     getUnsupportedEnvValues: vi.fn(async () => []),

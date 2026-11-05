@@ -2,19 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use super::tool::ToolKind;
+use super::managed_tool::ManagedToolRef;
 
 /// Where mise puts one tool's versions inside an install store, e.g. `<store>\_mise\data\installs\node`.
-pub fn mise_installs_dir(install_store: &Path, tool: ToolKind) -> Option<PathBuf> {
-    let name = match tool {
-        ToolKind::Java => "java",
-        ToolKind::Node => "node",
-        ToolKind::Python => "python",
-        ToolKind::Go => "go",
-        // mise turns the `vfox:jdx/vfox-flutter` backend into this directory name.
-        ToolKind::Flutter => "vfox-jdx-vfox-flutter",
-        ToolKind::Git => return None,
-    };
+pub fn mise_installs_dir(install_store: &Path, tool: &ManagedToolRef) -> Option<PathBuf> {
+    let name = tool.integrated_directory()?;
     Some(
         install_store
             .join("_mise")

@@ -16,6 +16,9 @@ use crate::whichcraft::application::undo::UndoResult;
 use crate::whichcraft::application::uninstall::UninstallPlan;
 use crate::whichcraft::application::update::UpdateResult;
 use crate::whichcraft::compose::windows_app;
+use crate::whichcraft::domain::catalog::{
+    CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation,
+};
 use crate::whichcraft::domain::profiles::{MissingPin, ProfileMatchStatus, ToolProfile};
 use crate::whichcraft::domain::settings::WhichcraftSettings;
 use crate::whichcraft::domain::uninstall::{UninstallOutcome, UninstallRecord};
@@ -30,6 +33,58 @@ async fn off_main<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| WhichcraftError::InvalidInput(format!("background task failed: {e}")))?
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog() -> Result<Option<Vec<CatalogTool>>, WhichcraftError> {
+    off_main(|| windows_app().catalog()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_download_catalog_engine() -> Result<(), WhichcraftError> {
+    off_main(|| windows_app().download_catalog_engine()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog_versions(
+    short: String,
+    distribution: Option<String>,
+) -> Result<Vec<CatalogVersion>, WhichcraftError> {
+    off_main(move || windows_app().catalog_versions(&short, distribution.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog_size(
+    short: String,
+    distribution: Option<String>,
+    version: String,
+) -> Result<DownloadSize, WhichcraftError> {
+    off_main(move || windows_app().catalog_size(&short, distribution.as_deref(), &version)).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog_install(
+    short: String,
+    distribution: Option<String>,
+    version: String,
+    store: PathBuf,
+) -> Result<CatalogInstallResult, WhichcraftError> {
+    off_main(move || {
+        windows_app().install_catalog(&short, distribution.as_deref(), &version, &store)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn whichcraft_other_tools() -> Result<Option<Vec<ManagedInstallation>>, WhichcraftError> {
+    off_main(|| windows_app().other_tools()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog_uninstall(
+    installation: ManagedInstallation,
+) -> Result<UninstallOutcome, WhichcraftError> {
+    off_main(move || windows_app().uninstall_catalog(&installation)).await
 }
 
 #[tauri::command]

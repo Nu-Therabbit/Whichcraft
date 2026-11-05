@@ -216,10 +216,11 @@ it("opens Git configuration from the real Git tool sheet and navigates to SSH ho
   await user.click(await screen.findByRole("button", { name: /^Git$/i }));
   await user.click(await screen.findByRole("button", { name: "Configure Git" }));
   await screen.findByText("local@example.test");
-  expect(screen.getByRole("link", { name: "Git config" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Git & SSH" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("tab", { name: "Git config" })).toHaveAttribute("aria-selected", "true");
   await user.click(screen.getByRole("link", { name: "Inspect SSH host and key references" }));
   await screen.findByRole("button", { name: "github-personal" });
-  expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("tab", { name: "SSH" })).toHaveAttribute("aria-selected", "true");
 });
 
 it("selects a host and edits only its chosen IdentityFile through review and undo", async () => {
@@ -305,7 +306,7 @@ it.each(["includeIf", "identity"] as const)(
         </AppServicesProvider>
       </UndoProvider>,
     );
-    await user.click(await screen.findByRole("link", { name: "Git config", exact: true }));
+    await user.click(await screen.findByRole("link", { name: "Git & SSH" }));
     await screen.findByText("local@example.test");
     if (section === "includeIf") {
       await user.click(screen.getByRole("button", { name: "includeIf" }));
@@ -318,7 +319,7 @@ it.each(["includeIf", "identity"] as const)(
     await user.clear(screen.getByLabelText(label));
     await user.type(screen.getByLabelText(label), edited);
     await user.click(screen.getByRole("button", { name: "Preview", exact: true }));
-    await user.click(screen.getByRole("link", { name: "SSH", exact: true }));
+    await user.click(screen.getByRole("tab", { name: "SSH" }));
     await screen.findByRole("button", { name: "bitbucket.org" });
     await act(async () => { finishPreview(); });
     expect(screen.queryByRole("dialog", { name: "Review configuration change" })).not.toBeInTheDocument();
@@ -326,7 +327,7 @@ it.each(["includeIf", "identity"] as const)(
     expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview", exact: true })).not.toBeInTheDocument();
     expect(api.applyConfiguration).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("link", { name: "Git config", exact: true }));
+    await user.click(screen.getByRole("tab", { name: "Git config" }));
     expect(screen.getByLabelText(label)).toHaveValue(edited);
     const review = await screen.findByRole("dialog", { name: "Review configuration change" });
     expect(review).toContainElement(document.activeElement as HTMLElement);

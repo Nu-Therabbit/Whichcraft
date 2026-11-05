@@ -97,7 +97,7 @@ export function ToolsPanel({ open, onClose, state, dispatch }: Props) {
           <div key={u.id} className="text-sm border border-warn/40 rounded-md px-3 py-2 flex flex-col gap-2">
             <p className="text-warn">
               {t("tools.uninstall.unfinished", {
-                name: `${u.installation.vendor} ${u.installation.version}`,
+                name: `${"vendor" in u.installation ? u.installation.vendor : u.installation.toolRef.backend} ${u.installation.version}`,
                 path: u.installation.root,
               })}
             </p>

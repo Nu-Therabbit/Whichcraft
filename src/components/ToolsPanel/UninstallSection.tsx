@@ -141,6 +141,11 @@ export function UninstallSection({
               {t("tools.uninstall.affected_profiles", { names: plan.affectedProfiles.join(", ") })}
             </p>
           )}
+          {!!plan.possiblyAffectedProfiles?.length && (
+            <p className="text-sm text-warn">
+              {t("catalog.possibly_affected_profiles", { names: plan.possiblyAffectedProfiles.join(", ") })}
+            </p>
+          )}
 
           {(plan.needsReplacement || plan.affectedProfiles.length > 0) && (
             <label className="flex flex-col gap-1">

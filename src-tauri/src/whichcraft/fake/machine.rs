@@ -19,6 +19,7 @@ struct State {
     installs: Vec<ToolInstallation>,
     dirs: Vec<PathBuf>,
     files: Vec<PathBuf>,
+    reparse_points: Vec<PathBuf>,
     vars: HashMap<String, String>,
 }
 
@@ -33,6 +34,13 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 impl FakeMachine {
+    pub fn add_directory(&self, path: PathBuf) {
+        self.state.lock().unwrap().dirs.push(path);
+    }
+
+    pub fn add_reparse_point(&self, path: PathBuf) {
+        self.state.lock().unwrap().reparse_points.push(path);
+    }
     /// An installation with the folders and executable PATH would find it by.
     pub fn add_install(&self, installation: ToolInstallation) {
         let tool = installation.tool;
@@ -71,6 +79,9 @@ impl FakeMachine {
 }
 
 impl Machine for FakeMachine {
+    fn resolve_path(&self, path: &Path) -> Option<PathBuf> {
+        self.is_dir(path).then(|| path.to_path_buf())
+    }
     fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation> {
         let s = self.state.lock().unwrap();
         s.installs
@@ -121,8 +132,13 @@ impl Machine for FakeMachine {
     fn read_text(&self, _path: &Path) -> Option<String> {
         None
     }
-    fn is_reparse_point(&self, _path: &Path) -> bool {
-        false
+    fn is_reparse_point(&self, path: &Path) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .reparse_points
+            .iter()
+            .any(|entry| same(entry, path))
     }
     fn env_var(&self, name: &str) -> Option<String> {
         self.state.lock().unwrap().vars.get(name).cloned()
@@ -131,6 +147,9 @@ impl Machine for FakeMachine {
 
 /// Shared, so a test keeps a handle on the machine it gave to the app.
 impl Machine for Arc<FakeMachine> {
+    fn resolve_path(&self, path: &Path) -> Option<PathBuf> {
+        (**self).resolve_path(path)
+    }
     fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation> {
         (**self).probe(tool, root, managed)
     }

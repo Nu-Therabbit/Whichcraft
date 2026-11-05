@@ -17,6 +17,7 @@ use crate::whichcraft::adapters::operation_ids::SystemOperationIds;
 use crate::whichcraft::adapters::win::process::fresh_environment;
 use crate::whichcraft::application::tool_apply::{apply_tool_plan, apply_tool_plan_elevated};
 use crate::whichcraft::application::undo::undo_last_apply;
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::plan::{PlanVariableDiff, ToolApplyPlan};
 use crate::whichcraft::domain::ToolInstallation;
 use crate::whichcraft::domain::ToolKind;
@@ -227,7 +228,10 @@ fn contract_mise_installs_node_without_touching_the_environment_and_uninstalls_i
 
     let started = std::time::Instant::now();
     let root = MiseToolManager::with_runner(ProcessMiseRunner::for_store(store.path()))
-        .install(ToolKind::Node, VERSION)
+        .install(
+            &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+            VERSION,
+        )
         .unwrap();
     println!(
         "installed {VERSION} at {} in {:?}",
@@ -347,7 +351,7 @@ fn newest_remote(
 ) -> String {
     use crate::whichcraft::domain::versions::release_numbers;
     use crate::whichcraft::ports::tool_manager::ToolManager;
-    mgr.list_remote(tool)
+    mgr.list_remote(&ManagedToolRef::integrated(tool).unwrap())
         .unwrap()
         .into_iter()
         .filter(|r| r.version.starts_with(line) && release_numbers(tool, &r.version).is_some())
@@ -358,7 +362,11 @@ fn newest_remote(
 
 /// Everything still under the store for one tool: its installs folder and mise's download cache.
 fn leftovers(store: &std::path::Path, tool: ToolKind) -> Vec<String> {
-    let installs = crate::whichcraft::domain::store_layout::mise_installs_dir(store, tool).unwrap();
+    let installs = crate::whichcraft::domain::store_layout::mise_installs_dir(
+        store,
+        &ManagedToolRef::integrated(tool).unwrap(),
+    )
+    .unwrap();
     let cache = store
         .join("_mise")
         .join("cache")
@@ -411,7 +419,9 @@ fn contract_mise_installs_temurin_python_go_and_uninstalls_them_cleanly() {
     for (tool, line, exe, args) in cases {
         let version = newest_remote(&mgr, tool, line);
         let started = std::time::Instant::now();
-        let root = mgr.install(tool, &version).unwrap();
+        let root = mgr
+            .install(&ManagedToolRef::integrated(tool).unwrap(), &version)
+            .unwrap();
         let out = std::process::Command::new(root.join(exe))
             .args(args)
             .output()
@@ -534,14 +544,20 @@ fn contract_two_install_stores_list_both_and_uninstall_from_the_old_one() {
     settings.install_store = a.path().to_path_buf();
     save_settings(&settings).unwrap();
     let in_a = MiseToolManager::with_runner(ProcessMiseRunner::for_store(a.path()))
-        .install(ToolKind::Node, "22.11.0")
+        .install(
+            &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+            "22.11.0",
+        )
         .unwrap();
 
     let mut settings = load_settings().unwrap();
     settings.switch_install_store(b.path().to_path_buf());
     save_settings(&settings).unwrap();
     let in_b = MiseToolManager::with_runner(ProcessMiseRunner::for_store(b.path()))
-        .install(ToolKind::Node, "22.12.0")
+        .install(
+            &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+            "22.12.0",
+        )
         .unwrap();
     assert!(
         in_a.starts_with(a.path()) && in_b.starts_with(b.path()),
@@ -675,7 +691,12 @@ fn contract_flutter_installs_through_the_pinned_plugin_and_uninstalls() {
     );
 
     let started = std::time::Instant::now();
-    let root = mgr.install(ToolKind::Flutter, &version).unwrap();
+    let root = mgr
+        .install(
+            &ManagedToolRef::integrated(ToolKind::Flutter).unwrap(),
+            &version,
+        )
+        .unwrap();
     println!(
         "Flutter {version} at {} in {:?}, {:.2} GB on disk",
         root.display(),
@@ -875,6 +896,122 @@ const OLD_MISE: &str = "2026.9.18";
 const OLD_MISE_ZIP_SHA256: &str =
     "0436007827b3594fb3494164065ddeed87974c68c7e394d09ef87c962fa4c2ac";
 
+fn assert_isolated_managed_release(tool: ManagedToolRef, version: &str) {
+    use crate::whichcraft::mise::manager::{MiseRunner, MiseToolManager, ProcessMiseRunner};
+    use crate::whichcraft::ports::tool_manager::ToolManager;
+
+    let data = tempfile::tempdir().unwrap();
+    use_test_data_dir(data.path());
+    let parent = tempfile::Builder::new().prefix("wc").tempdir().unwrap();
+    std::fs::write(parent.path().join("mise.toml"), "[tools]\nnode = '1.2.3'\n").unwrap();
+    let store = parent.path().join("s");
+    let isolated = ProcessMiseRunner::for_store(&store);
+    let config = isolated.run(&["config", "ls"]).unwrap();
+    assert!(config.success);
+    assert!(config.stdout.is_empty(), "parent config was loaded");
+    let manager = MiseToolManager::with_runner(isolated);
+    let root = manager.install(&tool, version).unwrap();
+    let owned = store
+        .join("_mise")
+        .join("data")
+        .join("installs")
+        .canonicalize()
+        .unwrap();
+    assert!(root.canonicalize().unwrap().starts_with(owned));
+    let inventory = manager.installed(&tool, &store).unwrap();
+    assert!(inventory
+        .iter()
+        .any(|entry| entry.version == version && entry.root == root));
+    manager.uninstall(&tool, version).unwrap();
+    assert!(!root.exists());
+    assert!(!manager
+        .installed(&tool, &store)
+        .unwrap()
+        .iter()
+        .any(|entry| entry.version == version));
+}
+
+#[test]
+#[ignore = "contract: downloads the pinned mise and Bun into a temporary store"]
+fn contract_catalog_core_release() {
+    assert_isolated_managed_release(
+        ManagedToolRef {
+            backend: "core:bun".into(),
+            distribution: None,
+        },
+        "1.4.4",
+    );
+}
+
+#[test]
+#[ignore = "qualification only: downloads jq into a temporary store; Aqua is disabled in the app"]
+fn contract_catalog_aqua_release() {
+    assert_isolated_managed_release(
+        ManagedToolRef {
+            backend: "aqua:jqlang/jq".into(),
+            distribution: None,
+        },
+        "1.8.2",
+    );
+}
+
+#[test]
+#[ignore = "contract: downloads the pinned mise and Zulu into a temporary store"]
+fn contract_catalog_java_distribution() {
+    assert_isolated_managed_release(
+        ManagedToolRef {
+            backend: "java".into(),
+            distribution: Some("zulu".into()),
+        },
+        "zulu-21.54.109.0",
+    );
+}
+
+#[test]
+#[ignore = "contract: downloads the pinned mise and PyPy into a temporary store"]
+fn contract_catalog_pypy_probe_and_saved_pin() {
+    use crate::whichcraft::domain::profiles::{remote_for_pin, ProfileToolPin};
+    use crate::whichcraft::domain::versions::RemoteVersion;
+    use crate::whichcraft::mise::manager::{MiseToolManager, ProcessMiseRunner};
+    use crate::whichcraft::ports::machine::Machine;
+    use crate::whichcraft::ports::tool_manager::ToolManager;
+
+    let data = tempfile::tempdir().unwrap();
+    use_test_data_dir(data.path());
+    let store = tempfile::Builder::new().prefix("wc").tempdir().unwrap();
+    let tool = ManagedToolRef {
+        backend: "python".into(),
+        distribution: Some("pypy".into()),
+    };
+    let version = "pypy3.12-8.0.1";
+    let installer = MiseToolManager::with_runner(ProcessMiseRunner::for_store(store.path()));
+    let root = installer.install(&tool, version).unwrap();
+    let reader = MiseToolManager::with_runner(ProcessMiseRunner::for_maintenance(store.path()));
+    assert!(reader
+        .installed(&tool, store.path())
+        .unwrap()
+        .iter()
+        .any(|entry| entry.root == root && entry.version == version));
+    let probe = LocalMachine.probe(ToolKind::Python, &root, true).unwrap();
+    assert_eq!(probe.vendor, "PyPy");
+    assert_eq!(probe.version, version);
+    let pin = ProfileToolPin {
+        tool: probe.tool,
+        vendor: probe.vendor,
+        version: probe.version,
+        preferred_root: Some(probe.root),
+    };
+    let pin = serde_json::from_str(&serde_json::to_string(&pin).unwrap()).unwrap();
+    let remote = [RemoteVersion {
+        version: version.into(),
+        download_bytes: None,
+        install_bytes: None,
+    }];
+    assert_eq!(remote_for_pin(&pin, &remote).as_deref(), Some(version));
+    reader.uninstall(&tool, version).unwrap();
+    assert!(!root.exists());
+}
+
 /// Ticket 17, I-14, I-15: after an app update, Node installed by the previous pin's mise is
 /// listed; while the new mise is missing, maintenance uses the old one without downloading;
 /// preparing fetches the new one and removes the old; the new one uninstalls what the old installed.
@@ -925,7 +1062,10 @@ fn contract_install_with_old_mise_and_uninstall_with_the_new_one() {
 
     // Installed by the old mise (a maintenance runner uses it while the new one is missing).
     let root = MiseToolManager::with_runner(ProcessMiseRunner::for_maintenance(store.path()))
-        .install(ToolKind::Node, "22.12.0")
+        .install(
+            &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+            "22.12.0",
+        )
         .unwrap();
     assert!(
         !pinned_dir.exists(),

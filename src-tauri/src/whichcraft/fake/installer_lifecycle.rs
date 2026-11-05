@@ -60,6 +60,9 @@ impl FakeInstallerLifecycle {
 }
 
 impl InstallerLifecycle for FakeInstallerLifecycle {
+    fn download_mise(&self) -> Result<(), WhichcraftError> {
+        self.prepare_mise().map(|_| ())
+    }
     fn mise_status(&self) -> Result<MiseStatus, WhichcraftError> {
         match &*self.status.lock().unwrap() {
             Ok(s) => Ok(s.clone()),

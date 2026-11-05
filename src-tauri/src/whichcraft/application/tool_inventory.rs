@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::path_manage;
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::InstallerKind;
 use crate::whichcraft::domain::ToolInstallation;
 use crate::whichcraft::domain::ToolInstallationView;
@@ -282,7 +283,9 @@ fn append_managed_roots(
     store: &Path,
     out: &mut HashSet<PathBuf>,
 ) {
-    let Some(tool_dir) = crate::whichcraft::domain::store_layout::mise_installs_dir(store, tool)
+    let Some(tool_dir) = ManagedToolRef::integrated(tool)
+        .ok()
+        .and_then(|tool| crate::whichcraft::domain::store_layout::mise_installs_dir(store, &tool))
     else {
         return;
     };
@@ -422,6 +425,9 @@ mod tests {
     /// The local machine, except for the environment variables a test sets.
     struct WithVars(Vec<(&'static str, String)>);
     impl Machine for WithVars {
+        fn resolve_path(&self, path: &Path) -> Option<PathBuf> {
+            LocalMachine.resolve_path(path)
+        }
         fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation> {
             LocalMachine.probe(tool, root, managed)
         }

@@ -8,6 +8,9 @@ use crate::whichcraft::ports::machine::Machine;
 pub struct LocalMachine;
 
 impl Machine for LocalMachine {
+    fn resolve_path(&self, path: &Path) -> Option<PathBuf> {
+        path.canonicalize().ok()
+    }
     fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation> {
         crate::whichcraft::tools::probe_tool_root(tool, root, managed)
     }

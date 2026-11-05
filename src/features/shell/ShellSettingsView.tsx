@@ -1,12 +1,16 @@
 import { useCallback, useEffect } from "react";
 import { ToolsSettings } from "../../components/ToolsPanel/ToolsSettings";
 import { useAppServices } from "../../composition/AppServicesContext";
+import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useAccent } from "../../hooks/useAccent";
 import { useI18n } from "../../hooks/useI18n";
 import { useTheme, type Theme } from "../../hooks/useTheme";
 import { ACCENTS, type Accent } from "../../lib/themeDocument";
 import { useTools } from "../tools/ToolsContext";
+import { useShellEnvironmentUi } from "./ShellEnvironmentUiContext";
+
+const SOURCE_URL = "https://github.com/Nu-Therabbit/Whichcraft";
 
 const ACCENT_SWATCH: Record<Accent, string> = {
   emerald: "#059669",
@@ -62,6 +66,7 @@ export function ShellSettingsView() {
   const { t } = useI18n();
   const { state, dispatch } = useTools();
   const { platform, environment } = useAppServices();
+  const { setDialog } = useShellEnvironmentUi();
   const settings = state.settings;
   const pickFolder = useCallback((defaultPath?: string) => platform.pickFolder(defaultPath), [platform]);
   const pathsExist = useCallback((paths: string[]) => environment.validatePaths(paths), [environment]);
@@ -71,26 +76,31 @@ export function ShellSettingsView() {
   }, [dispatch, settings, state.loading]);
   const busy = state.install.busy || state.plan.applying || state.loading;
 
-  if (!settings) {
-    return (
-      <div className="shell-scroll">
-        <p className="mt-3 text-dim">{t("desktop_shell.settings_loading")}</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="shell-scroll shell-settings" data-testid="shell-settings-ready">
+    <div className="shell-scroll shell-settings" data-testid={settings ? "shell-settings-ready" : undefined}>
       <p className="my-3 text-muted">{t("desktop_shell.settings_intro")}</p>
       <Appearance />
-      <ToolsSettings
+      {settings ? <ToolsSettings
         settings={settings}
         busy={busy || state.savingSettings}
         saving={state.savingSettings}
         onSave={(next) => dispatch({ type: "saveSettings", settings: next })}
         pickFolder={pickFolder}
         pathsExist={pathsExist}
-      />
+      /> : <p className="mt-3 text-dim">{t("desktop_shell.settings_loading")}</p>}
+      <section aria-labelledby="shell-settings-about" className="mt-6">
+        <h2 id="shell-settings-about" className="shell-section-title mb-2">{t("desktop_shell.about")}</h2>
+        <p className="mb-2 text-sm text-muted">{t("catalog.help")}</p>
+        <div className="shell-panel flex flex-wrap gap-2 p-3">
+          <Button variant="secondary" size="sm" icon="external-link" iconPosition="right"
+            title={t("desktop_shell.view_source_title")} onClick={() => void platform.openUrl(SOURCE_URL)}>
+            {t("desktop_shell.view_source")}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setDialog("licenses")}>
+            {t("header.licenses")}
+          </Button>
+        </div>
+      </section>
     </div>
   );
 }

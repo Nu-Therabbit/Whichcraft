@@ -21,7 +21,7 @@ User stories: 12, 13, 18–29, 33. Distribution control is ticket 08. The spec i
 - The summary shows sizes only when known. Otherwise it explains that the size is unknown, and it explains the first mise download when that is still due.
 - First use goes through the existing Install Store confirmation. Install requests are serialized and duplicate submission is blocked.
 - A version already installed in the active store, matched by ref, exact token and store, is marked installed and links to the installation instead of offering Install.
-- For aqua tools, the view checks the checksum feature once when it opens, and Install stays disabled without it. Tiles read as "listed by mise", and the summary says the Windows build is checked during install. Nothing claims Windows support before an install succeeds.
+- Aqua rows show an unverified-source reason. Qualification found a release without a published checksum that installed successfully, so Catalog has no Aqua install action in v1.
 - Install failures are classified with the signals from ticket 04: no Windows x64 build, checksum missing or mismatched, network, and other with mise's message. A release found to have no Windows build is marked on its tile for the session. Tests cover each class.
 - Install uses the pinned runner and the full backend identifier. It reads back the inventory, never applies a Selection, and never touches PATH or shims. Failure stays in the view with Retry.
 - View installation goes to the integrated tool sheet, or to the tool's entry in Other tools (ticket 07).

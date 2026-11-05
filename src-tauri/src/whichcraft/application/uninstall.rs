@@ -13,11 +13,12 @@ use serde::Serialize;
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::whichcraft::application::tool_apply::apply_tool_plan_elevated;
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::profiles::ToolProfile;
-use crate::whichcraft::domain::uninstall::UninstallRecord;
 use crate::whichcraft::domain::uninstall::{
     product_code, split_command_line, UninstallMethod, UninstallOutcome,
 };
+use crate::whichcraft::domain::uninstall::{UninstallRecord, UninstallTarget};
 use crate::whichcraft::domain::InstallerKind;
 use crate::whichcraft::domain::ToolApplyPlan;
 use crate::whichcraft::domain::ToolInstallationView;
@@ -42,6 +43,7 @@ pub struct UninstallPlan {
     pub replacements: Vec<ToolInstallationView>,
     /// Profiles that refer to this installation (F-5, repointed by ticket 19).
     pub affected_profiles: Vec<String>,
+    pub possibly_affected_profiles: Vec<String>,
     /// Suggests `gradlew --stop` when a JDK is held by a Java process.
     pub gradle_hint: bool,
     /// The registered uninstaller removes without asking (Python install manager), so the
@@ -186,6 +188,7 @@ pub fn plan_uninstall(
     let method = if let Some(store) = inputs.stores.iter().find(|s| inst.root.starts_with(s)) {
         UninstallMethod::Managed {
             store: store.clone(),
+            tool_ref: ManagedToolRef::integrated(inst.tool).ok(),
             mise_version: inst
                 .root
                 .file_name()
@@ -260,6 +263,11 @@ pub fn plan_uninstall(
         .collect();
     let affected_profiles =
         crate::whichcraft::domain::profiles::profiles_using(inputs.profiles, inst);
+    let possibly_affected_profiles = crate::whichcraft::domain::profiles::profiles_possibly_using(
+        inputs.profiles,
+        inst,
+        inputs.all,
+    );
 
     Ok(UninstallPlan {
         gradle_hint: inst.tool == ToolKind::Java && !report.processes.is_empty(),
@@ -270,6 +278,7 @@ pub fn plan_uninstall(
         method,
         replacements,
         affected_profiles,
+        possibly_affected_profiles,
     })
 }
 
@@ -333,11 +342,11 @@ pub fn uninstall<B: EnvBackend>(
     }
 
     // Recorded before anything is removed, so an uninstall the app did not see finish leaves a trace.
-    let mut record = UninstallRecord {
+    let record = UninstallRecord {
         id: ids.new_uninstall_id(),
         started_at: ids.now_rfc3339(),
         finished_at: None,
-        installation: inst.clone(),
+        installation: UninstallTarget::Integrated(inst.clone()),
         method: plan.method.clone(),
         switch_plan_id: replacement
             .filter(|_| plan.needs_replacement)
@@ -345,8 +354,19 @@ pub fn uninstall<B: EnvBackend>(
         outcome: None,
         error: None,
     };
+    journal_uninstall(store, ids, record, || {
+        run_method(plan, machine, uninstaller)
+    })
+}
+
+pub(super) fn journal_uninstall(
+    store: &dyn Store,
+    ids: &dyn OperationIds,
+    mut record: UninstallRecord,
+    remove: impl FnOnce() -> Result<UninstallOutcome, WhichcraftError>,
+) -> Result<UninstallOutcome, WhichcraftError> {
     store.save_uninstall_record(&record)?;
-    let result = run_method(plan, machine, uninstaller);
+    let result = remove();
     record.finished_at = Some(ids.now_rfc3339());
     match &result {
         Ok(outcome) => record.outcome = Some(outcome.clone()),
@@ -366,7 +386,13 @@ fn run_method(
         UninstallMethod::Managed {
             store,
             mise_version,
-        } => uninstaller.uninstall_managed(store, inst.tool, mise_version)?,
+            tool_ref,
+        } => {
+            let tool = tool_ref
+                .clone()
+                .map_or_else(|| ManagedToolRef::integrated(inst.tool), Ok)?;
+            uninstaller.uninstall_managed(store, &tool, mise_version)?;
+        }
         UninstallMethod::RecycleFolder => uninstaller.recycle_folder(&inst.root)?,
         UninstallMethod::Uninstaller { program, args } => {
             match uninstaller.run_uninstaller(program, args)? {
@@ -411,7 +437,7 @@ pub fn dismiss_unfinished_uninstall(
     let Some(mut record) = store.uninstall_records()?.into_iter().find(|r| r.id == id) else {
         return Ok(());
     };
-    let root = &record.installation.root;
+    let root = record.installation.root();
     record.finished_at = Some(ids.now_rfc3339());
     record.outcome = Some(if machine.is_dir(root) || machine.is_file(root) {
         UninstallOutcome::Incomplete {
@@ -869,7 +895,7 @@ mod tests {
         let records = store.uninstall_records().unwrap();
         assert_eq!(records.len(), 1);
         let r = &records[0];
-        assert_eq!(r.installation.root, old.installation.root);
+        assert_eq!(r.installation.root(), &old.installation.root);
         assert_eq!(r.switch_plan_id.as_deref(), Some(switch.plan_id.as_str()));
         assert_eq!(r.outcome, Some(UninstallOutcome::Removed));
         assert!(r.finished_at.is_some());
@@ -894,7 +920,7 @@ mod tests {
             id: "uninstall-x".into(),
             started_at: "2026-10-23T10:00:00Z".into(),
             finished_at: None,
-            installation: v.installation.clone(),
+            installation: UninstallTarget::Integrated(v.installation.clone()),
             method: UninstallMethod::RecycleFolder,
             switch_plan_id: None,
             outcome: None,
@@ -934,7 +960,7 @@ mod tests {
             fn uninstall_managed(
                 &self,
                 _: &Path,
-                _: ToolKind,
+                _: &ManagedToolRef,
                 _: &str,
             ) -> Result<(), WhichcraftError> {
                 unreachable!()
@@ -1096,6 +1122,7 @@ mod tests {
             plan.method,
             UninstallMethod::Managed {
                 store: store_a.clone(),
+                tool_ref: Some(ManagedToolRef::integrated(ToolKind::Java).unwrap()),
                 mise_version: "temurin-21.0.12+101.0.LTS".into()
             }
         );

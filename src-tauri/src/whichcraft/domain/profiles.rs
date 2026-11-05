@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::WhichcraftError;
 
 use super::installation::{ToolInstallation, ToolInstallationView};
+use super::managed_tool::{pypy_release, ManagedToolRef};
 use super::tool::ToolKind;
 use super::versions::{release_numbers, RemoteVersion};
 
@@ -43,24 +44,81 @@ pub struct MissingPin {
     /// The version to install, as the remote list spells it; `None` when Whichcraft cannot.
     pub install_version: Option<String>,
     pub download_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 
-/// The remote release a pin means. Whichcraft installs Temurin only, so other Java vendors are
-/// not installable; a four-part MSI version such as 17.0.20.1 matches the 17.0.20 release.
-pub fn remote_for_pin(pin: &ProfileToolPin, remote: &[RemoteVersion]) -> Option<String> {
-    if pin.tool == ToolKind::Git {
-        return None;
-    }
-    if pin.tool == ToolKind::Java {
-        let vendor = pin.vendor.to_ascii_lowercase();
-        if !vendor.contains("adoptium") && !vendor.contains("temurin") {
-            return None;
+pub fn tool_ref_for_pin(pin: &ProfileToolPin) -> Option<ManagedToolRef> {
+    let mut tool = ManagedToolRef::integrated(pin.tool).ok()?;
+    let vendor = pin.vendor.to_ascii_lowercase();
+    match pin.tool {
+        ToolKind::Java => {
+            let distribution = match vendor.as_str() {
+                value if value.contains("adoptium") || value.contains("temurin") => "temurin",
+                "azul systems" | "azul systems, inc." => "zulu",
+                "amazon.com inc." => "corretto",
+                "bellsoft" => "liberica",
+                "microsoft" => "microsoft",
+                "sap se" => "sapmachine",
+                "ibm corporation" => "semeru-openj9",
+                _ => return None,
+            };
+            tool.distribution = Some(distribution.into());
         }
+        ToolKind::Python => match vendor.as_str() {
+            "pypy" => tool.distribution = Some("pypy".into()),
+            "cpython" => {}
+            _ => return None,
+        },
+        _ => {}
+    }
+    Some(tool)
+}
+
+/// The release the pin means, using an exact managed token when available.
+pub fn remote_for_pin(pin: &ProfileToolPin, remote: &[RemoteVersion]) -> Option<String> {
+    let tool = tool_ref_for_pin(pin)?;
+    if tool.distribution.as_deref() == Some("pypy") {
+        return remote
+            .iter()
+            .find(|release| release.version == pin.version)
+            .map(|release| release.version.clone());
+    }
+    let managed_token = pin
+        .preferred_root
+        .as_deref()
+        .filter(|root| {
+            root.parent().is_some_and(|path| {
+                path.ends_with(std::path::Path::new("_mise/data/installs/java"))
+            })
+        })
+        .and_then(|root| root.file_name())
+        .and_then(|name| name.to_str());
+    if let Some(token) = managed_token {
+        return remote
+            .iter()
+            .find(|release| tool.accepts_release(token) && tool.token(&release.version) == token)
+            .map(|release| release.version.clone());
     }
     let wanted = release_numbers(pin.tool, &pin.version)?;
+    let prefix = tool
+        .distribution
+        .as_ref()
+        .filter(|_| pin.tool == ToolKind::Java)
+        .map(|distribution| format!("{distribution}-"));
     let numbered: Vec<(Vec<u64>, &String)> = remote
         .iter()
-        .filter_map(|r| Some((release_numbers(pin.tool, &r.version)?, &r.version)))
+        .filter_map(|r| {
+            let token = tool.token(&r.version);
+            if !tool.accepts_release(&token) {
+                return None;
+            }
+            let version = prefix
+                .as_deref()
+                .and_then(|prefix| token.strip_prefix(prefix))
+                .unwrap_or(&token);
+            Some((release_numbers(pin.tool, version)?, &r.version))
+        })
         .collect();
     numbered
         .iter()
@@ -77,21 +135,25 @@ pub fn remote_for_pin(pin: &ProfileToolPin, remote: &[RemoteVersion]) -> Option<
 /// Missing pins of a profile with what to install for each.
 pub fn missing_pins(
     unavailable: &[ProfileToolPin],
-    remote: impl Fn(ToolKind) -> Result<Vec<RemoteVersion>, WhichcraftError>,
-    size: impl Fn(ToolKind, &str) -> Option<u64>,
+    remote: impl Fn(&ManagedToolRef) -> Result<Vec<RemoteVersion>, WhichcraftError>,
+    size: impl Fn(&ManagedToolRef, &str) -> Option<u64>,
 ) -> Result<Vec<MissingPin>, WhichcraftError> {
     unavailable
         .iter()
         .map(|pin| {
-            let install_version = if pin.tool == ToolKind::Git {
-                None
-            } else {
-                remote_for_pin(pin, &remote(pin.tool)?)
+            let tool = tool_ref_for_pin(pin);
+            let install_version = match &tool {
+                Some(tool) => remote_for_pin(pin, &remote(tool)?),
+                None => None,
             };
             Ok(MissingPin {
-                download_bytes: install_version.as_deref().and_then(|v| size(pin.tool, v)),
+                download_bytes: tool
+                    .as_ref()
+                    .zip(install_version.as_deref())
+                    .and_then(|(tool, version)| size(tool, version)),
                 pin: pin.clone(),
                 install_version,
+                reason: is_legacy_python_pin(pin).then_some("legacyPython"),
             })
         })
         .collect()
@@ -100,10 +162,45 @@ pub fn missing_pins(
 /// Whether a pin refers to this installation: same tool, vendor and full version, and either no
 /// remembered root or that one.
 pub fn pin_means(pin: &ProfileToolPin, inst: &ToolInstallation) -> bool {
+    if is_legacy_python_pin(pin) {
+        return legacy_version_matches(pin, inst)
+            && matches!(inst.vendor.as_str(), "CPython" | "PyPy")
+            && pin.preferred_root.as_ref() == Some(&inst.root);
+    }
     pin.tool == inst.tool
         && pin.vendor.eq_ignore_ascii_case(&inst.vendor)
         && pin.version == inst.version
         && pin.preferred_root.as_ref().is_none_or(|r| *r == inst.root)
+}
+
+fn is_legacy_python_pin(pin: &ProfileToolPin) -> bool {
+    pin.tool == ToolKind::Python && pin.vendor.eq_ignore_ascii_case("Python")
+}
+
+fn legacy_version_matches(pin: &ProfileToolPin, inst: &ToolInstallation) -> bool {
+    inst.tool == ToolKind::Python
+        && (pin.version == inst.version
+            || pypy_release(&pin.version).is_some_and(|version| version == inst.version))
+}
+
+pub fn profiles_possibly_using(
+    profiles: &[ToolProfile],
+    installation: &ToolInstallation,
+    existing: &[ToolInstallationView],
+) -> Vec<String> {
+    profiles
+        .iter()
+        .filter(|profile| {
+            profile.tools.iter().any(|pin| {
+                is_legacy_python_pin(pin)
+                    && legacy_version_matches(pin, installation)
+                    && !existing
+                        .iter()
+                        .any(|entry| entry.available && pin_means(pin, &entry.installation))
+            })
+        })
+        .map(|profile| profile.name.clone())
+        .collect()
 }
 
 /// Names of the profiles with a pin that means `inst` (F-5).
@@ -149,6 +246,12 @@ pub fn resolve_pin(
     installs: &[ToolInstallationView],
     pin: &ProfileToolPin,
 ) -> Option<ToolInstallationView> {
+    if is_legacy_python_pin(pin) {
+        return installs
+            .iter()
+            .find(|view| view.available && pin_means(pin, &view.installation))
+            .cloned();
+    }
     let matching: Vec<&ToolInstallationView> = installs
         .iter()
         .filter(|v| {
@@ -301,5 +404,89 @@ mod tests {
             )
         );
         assert_eq!(profiles[1].tools[0].version, "21.0.12");
+    }
+
+    #[test]
+    fn legacy_python_pins_require_root_evidence_for_apply_and_repoint() {
+        let installation = |vendor: &str, root: &str| ToolInstallationView {
+            installation: ToolInstallation {
+                tool: ToolKind::Python,
+                vendor: vendor.into(),
+                version: "3.12.15".into(),
+                root: root.into(),
+                managed: true,
+            },
+            selected: false,
+            effective: false,
+            available: true,
+            installer_kind: super::super::InstallerKind::ManagedByWhichcraft,
+            mismatch_reason: None,
+        };
+        let cp = installation("CPython", r"C:\cp");
+        let py = installation("PyPy", r"C:\py");
+        let available = [cp.clone(), py.clone()];
+        let profiles = [
+            Some(cp.installation.root.clone()),
+            Some(py.installation.root.clone()),
+            Some(r"C:\gone".into()),
+            None,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, root)| ToolProfile {
+            id: index.to_string(),
+            name: index.to_string(),
+            tools: vec![pin(ToolKind::Python, "Python", "3.12.15", root)],
+        })
+        .collect::<Vec<_>>();
+        assert_eq!(
+            resolve_pin(&available, &profiles[0].tools[0])
+                .unwrap()
+                .installation
+                .vendor,
+            "CPython"
+        );
+        assert_eq!(
+            resolve_pin(&available, &profiles[1].tools[0])
+                .unwrap()
+                .installation
+                .vendor,
+            "PyPy"
+        );
+        assert!(resolve_pin(&available, &profiles[2].tools[0]).is_none());
+        assert!(resolve_pin(&available, &profiles[3].tools[0]).is_none());
+        assert_eq!(profiles_using(&profiles, &cp.installation), ["0"]);
+        assert_eq!(
+            profiles_possibly_using(&profiles, &cp.installation, &available),
+            ["2", "3"]
+        );
+        let mut moved = profiles.clone();
+        let new = installation("CPython", r"C:\new");
+        assert_eq!(
+            repoint_profiles(&mut moved, &cp.installation, &new.installation),
+            ["0"]
+        );
+        assert_eq!(moved[0].tools[0].vendor, "CPython");
+        assert_eq!(moved[1..], profiles[1..]);
+    }
+
+    #[test]
+    fn managed_zulu_pin_uses_its_release_token_and_oracle_is_ambiguous() {
+        let releases = remote(&["zulu-21.54.109.0", "oracle-21.0.12.1"]);
+        let zulu = pin(
+            ToolKind::Java,
+            "Azul Systems, Inc.",
+            "21.0.13.0.3",
+            Some(r"C:\store\_mise\data\installs\java\zulu-21.54.109.0".into()),
+        );
+        assert_eq!(
+            remote_for_pin(&zulu, &releases).as_deref(),
+            Some("zulu-21.54.109.0")
+        );
+        assert!(remote_for_pin(
+            &pin(ToolKind::Java, "Oracle Corporation", "21.0.12.1", None),
+            &releases
+        )
+        .is_none());
     }
 }

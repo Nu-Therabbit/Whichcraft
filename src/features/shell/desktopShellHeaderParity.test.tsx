@@ -28,6 +28,7 @@ describe("desktop shell header parity", () => {
   const openUrl = vi.fn(async (_url: string) => {});
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     configureProductionServices(null);
     vi.mocked(isTauri).mockReturnValue(true);
     localStorage.removeItem("whichcraft.lastUpdateCheck");
@@ -52,18 +53,23 @@ describe("desktop shell header parity", () => {
     await userEvent.click(await screen.findByRole("button", { name: /9\.9\.9/ }));
     expect(openUrl).toHaveBeenCalledWith("https://example.com/release");
 
+    expect(screen.queryByRole("button", { name: en.desktop_shell.view_source })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: en.desktop_shell.nav_settings }));
+    expect(await screen.findByRole("heading", { name: "About" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: en.desktop_shell.view_source }));
     expect(openUrl).toHaveBeenCalledWith("https://github.com/Nu-Therabbit/Whichcraft");
   });
 
-  it("exposes language, update notice, and licences on the default shell header", async () => {
+  it("keeps language and update in the header and opens licences from About", async () => {
     renderDefaultShell();
 
     await waitFor(() => expect(screen.getByRole("navigation", { name: en.desktop_shell.nav_label })).toBeInTheDocument());
 
     await waitFor(() => expect(screen.getByRole("button", { name: /9\.9\.9/ })).toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole("button", { name: en.header.licenses }));
+    expect(screen.queryByRole("button", { name: en.header.licenses })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: en.desktop_shell.nav_settings }));
+    await userEvent.click(await screen.findByRole("button", { name: en.header.licenses }));
     expect(await screen.findByRole("dialog", { name: en.modal.licenses })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 

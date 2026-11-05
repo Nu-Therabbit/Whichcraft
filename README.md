@@ -16,13 +16,14 @@ Version 0.1.0 has not been released yet, so there is no installer to download. B
 
 - **Finds installations** in PATH, the registry, standard locations, and folders you add.
 - **Switches with a reviewed plan.** Paths are written straight into your environment with no shims, and the choice applies to the whole machine rather than one project.
-- **Installs and updates** Temurin, Node.js, Python, Go, and Flutter through a pinned copy of [mise](https://mise.jdx.dev/) it manages itself. Git is switch-only.
+- **Installs tools from Catalog** through a pinned copy of [mise](https://mise.jdx.dev/). Add a version of an integrated tool from its sheet in Developer tools. Switch Java, Node.js, Python, Go, Flutter, and Git from those sheets. Manage additional installations such as Bun or Deno under **Developer tools → Other tools**.
 - **Saves tool profiles,** named sets of versions you can apply in one step.
 - **Edits environment variables** with staged changes, snapshots, and a command line for scripts.
-- **Explains Git configuration** for a selected repository, including commit identity, source precedence, and conditional includes. Preview supported edits and their repository impact before Apply, with Undo for the latest configuration change.
+- **Explains Git configuration** in **Git & SSH** for a selected repository, including commit identity, source precedence, and conditional includes. Preview supported edits and their repository impact before Apply, with Undo for the latest configuration change.
 - **Inspects SSH configuration** through host, source-file, and key-reference views. Edit existing IdentityFile entries without connecting to a server. See the [Git and SSH guide](docs/configuration.md) for supported edits and limits.
 
 The interface is available in English, Japanese, Simplified Chinese, Russian, Korean, and Vietnamese.
+Find the source and third-party licenses under **Settings → About**.
 
 ## Build from source
 

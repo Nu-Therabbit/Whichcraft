@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use super::FakeMachine;
 use crate::error::WhichcraftError;
+use crate::whichcraft::domain::catalog::{ManagedInstallation, RegistryEntry};
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::store_layout::mise_installs_dir;
 use crate::whichcraft::domain::versions::RemoteVersion;
 use crate::whichcraft::domain::{ToolInstallation, ToolKind};
@@ -17,6 +19,9 @@ pub struct FakeTools {
     pub download_bytes: Mutex<HashMap<String, u64>>,
     /// (store, tool, version) of every install.
     pub installed: Mutex<Vec<(PathBuf, ToolKind, String)>>,
+    pub registry_entries: Mutex<Vec<RegistryEntry>>,
+    pub generic_remote: Mutex<HashMap<String, Vec<String>>>,
+    pub generic_installed: Mutex<Vec<ManagedInstallation>>,
 }
 
 impl FakeTools {
@@ -44,6 +49,12 @@ impl ToolManagers for FakeToolManagers {
             store: install_store.to_path_buf(),
         })
     }
+    fn for_present(&self, install_store: &Path) -> Box<dyn ToolManager> {
+        self.for_store(install_store)
+    }
+    fn for_maintenance(&self, install_store: &Path) -> Box<dyn ToolManager> {
+        self.for_store(install_store)
+    }
 }
 
 struct FakeToolManager {
@@ -55,7 +66,7 @@ fn vendor(tool: ToolKind) -> &'static str {
     match tool {
         ToolKind::Java => "Eclipse Adoptium",
         ToolKind::Node => "Node.js",
-        ToolKind::Python => "Python",
+        ToolKind::Python => "CPython",
         ToolKind::Go => "Go",
         ToolKind::Flutter => "Flutter",
         ToolKind::Git => "Git",
@@ -63,14 +74,46 @@ fn vendor(tool: ToolKind) -> &'static str {
 }
 
 impl ToolManager for FakeToolManager {
-    fn list_remote(&self, tool: ToolKind) -> Result<Vec<RemoteVersion>, WhichcraftError> {
+    fn registry(&self) -> Result<Vec<RegistryEntry>, WhichcraftError> {
+        Ok(self.tools.registry_entries.lock().unwrap().clone())
+    }
+
+    fn inventory(&self, store: &Path) -> Result<Vec<ManagedInstallation>, WhichcraftError> {
         Ok(self
             .tools
-            .remote
+            .generic_installed
             .lock()
             .unwrap()
-            .get(&tool)
+            .iter()
+            .filter(|item| item.store == store)
             .cloned()
+            .collect())
+    }
+
+    fn installed(
+        &self,
+        tool: &ManagedToolRef,
+        store: &Path,
+    ) -> Result<Vec<ManagedInstallation>, WhichcraftError> {
+        Ok(self
+            .inventory(store)?
+            .into_iter()
+            .filter(|item| item.tool_ref == *tool)
+            .collect())
+    }
+
+    fn list_remote(&self, tool: &ManagedToolRef) -> Result<Vec<RemoteVersion>, WhichcraftError> {
+        let versions = if let Some(kind) = tool.integrated_kind() {
+            self.tools.remote.lock().unwrap().get(&kind).cloned()
+        } else {
+            self.tools
+                .generic_remote
+                .lock()
+                .unwrap()
+                .get(&tool.backend)
+                .cloned()
+        };
+        Ok(versions
             .unwrap_or_default()
             .into_iter()
             .map(|version| RemoteVersion {
@@ -81,10 +124,37 @@ impl ToolManager for FakeToolManager {
             .collect())
     }
 
-    fn install(&self, tool: ToolKind, version: &str) -> Result<PathBuf, WhichcraftError> {
+    fn install(&self, tool: &ManagedToolRef, version: &str) -> Result<PathBuf, WhichcraftError> {
+        if tool.integrated_kind().is_none() {
+            let name = tool
+                .backend
+                .split_once(':')
+                .map(|(_, name)| name)
+                .unwrap_or(&tool.backend);
+            let root = self
+                .store
+                .join("_mise")
+                .join("data")
+                .join("installs")
+                .join(name)
+                .join(version);
+            self.tools.machine.add_directory(root.clone());
+            self.tools
+                .generic_installed
+                .lock()
+                .unwrap()
+                .push(ManagedInstallation {
+                    tool_ref: tool.clone(),
+                    version: version.into(),
+                    root: root.clone(),
+                    store: self.store.clone(),
+                });
+            return Ok(root);
+        }
         let dir = mise_installs_dir(&self.store, tool).ok_or_else(|| {
             WhichcraftError::InvalidInput(format!("{tool:?} cannot be installed"))
         })?;
+        let tool = tool.integrated_kind().expect("integrated tool directory");
         let root = dir.join(version);
         let display = version
             .split('+')
@@ -107,7 +177,14 @@ impl ToolManager for FakeToolManager {
         Ok(root)
     }
 
-    fn uninstall(&self, tool: ToolKind, version: &str) -> Result<(), WhichcraftError> {
+    fn uninstall(&self, tool: &ManagedToolRef, version: &str) -> Result<(), WhichcraftError> {
+        self.tools.generic_installed.lock().unwrap().retain(|item| {
+            if item.tool_ref == *tool && item.version == version && item.store == self.store {
+                self.tools.machine.remove_tree(&item.root);
+                return false;
+            }
+            true
+        });
         if let Some(dir) = mise_installs_dir(&self.store, tool) {
             self.tools.machine.remove_tree(&dir.join(version));
         }
@@ -116,7 +193,7 @@ impl ToolManager for FakeToolManager {
 
     fn download_size(
         &self,
-        _tool: ToolKind,
+        _tool: &ManagedToolRef,
         version: &str,
     ) -> Result<Option<u64>, WhichcraftError> {
         Ok(self

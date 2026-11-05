@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::app::App;
 use crate::env_store::{EnvBackend, MemBackend};
+use crate::whichcraft::domain::catalog::{CatalogInstallResult, RegistryEntry};
 use crate::whichcraft::domain::profiles::{ProfileToolPin, ToolProfile};
 use crate::whichcraft::domain::selection::ToolSelection;
 use crate::whichcraft::domain::settings::WhichcraftSettings;
@@ -84,6 +85,93 @@ fn node(version: &str, root: &str) -> ToolInstallation {
 
 fn user_path(app: &App<MemBackend>) -> String {
     app.env.read_user().unwrap()["Path"].value.clone()
+}
+
+#[test]
+fn catalog_install_inventory_and_uninstall_keep_the_exact_store_and_release() {
+    let w = world(r"C:\u", true);
+    let store = Path::new(STORE);
+    w.tools
+        .registry_entries
+        .lock()
+        .unwrap()
+        .push(RegistryEntry {
+            short: "bun".into(),
+            backends: vec!["core:bun".into()],
+            description: String::new(),
+            aliases: vec![],
+        });
+    w.tools
+        .generic_remote
+        .lock()
+        .unwrap()
+        .insert("core:bun".into(), vec!["1.4.3".into(), "1.4.4".into()]);
+    assert_eq!(
+        w.app.catalog().unwrap().unwrap()[0]
+            .tool_ref
+            .as_ref()
+            .unwrap()
+            .backend,
+        "core:bun"
+    );
+    assert!(w.app.install_catalog("bun", None, "latest", store).is_err());
+    assert!(matches!(
+        w.app.install_catalog("bun", None, "1.4.3", store).unwrap(),
+        CatalogInstallResult::Installed { .. }
+    ));
+    assert!(matches!(
+        w.app.install_catalog("bun", None, "1.4.3", store).unwrap(),
+        CatalogInstallResult::AlreadyInstalled { .. }
+    ));
+    assert!(matches!(
+        w.app.install_catalog("bun", None, "1.4.4", store).unwrap(),
+        CatalogInstallResult::Installed { .. }
+    ));
+    let inventory = w.app.other_tools().unwrap().unwrap();
+    assert_eq!(inventory.len(), 2);
+    let mut settings = w.app.settings().unwrap();
+    settings.install_store = PathBuf::from(r"C:\new-store");
+    w.app.save_settings(settings).unwrap();
+    assert_eq!(w.app.other_tools().unwrap().unwrap(), inventory);
+    let target = &inventory[0];
+    assert_eq!(
+        w.app.uninstall_catalog(target).unwrap(),
+        UninstallOutcome::Removed
+    );
+    assert!(matches!(
+        w.app.uninstall_catalog(target).unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+    assert_eq!(w.app.other_tools().unwrap().unwrap(), &inventory[1..]);
+    let records = w.app.store.uninstall_records().unwrap();
+    assert_eq!(records[0].installation.root(), &target.root);
+    assert_eq!(records[0].outcome, Some(UninstallOutcome::Removed));
+    assert_eq!(user_path(&w.app), r"C:\u");
+}
+
+#[test]
+fn catalog_rejects_reparse_ancestors_and_missing_roots_on_listing_and_apply() {
+    let w = world(r"C:\u", true);
+    let store = PathBuf::from(STORE);
+    let root = store.join(r"_mise\data\installs\bun\1.4.4");
+    w.machine.add_directory(root.clone());
+    let item = crate::whichcraft::domain::catalog::ManagedInstallation {
+        tool_ref: crate::whichcraft::domain::catalog::generic_inventory_ref("bun").unwrap(),
+        version: "1.4.4".into(),
+        root: root.clone(),
+        store,
+    };
+    w.tools.generic_installed.lock().unwrap().push(item.clone());
+    assert_eq!(w.app.other_tools().unwrap().unwrap(), [item.clone()]);
+    w.machine.add_reparse_point(root.parent().unwrap().into());
+    assert!(w.app.other_tools().unwrap().unwrap().is_empty());
+    assert!(matches!(
+        w.app.uninstall_catalog(&item).unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+    w.machine.remove_tree(&root);
+    assert!(w.app.other_tools().unwrap().unwrap().is_empty());
+    assert!(w.app.store.uninstall_records().unwrap().is_empty());
 }
 
 #[test]

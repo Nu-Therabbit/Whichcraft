@@ -18,4 +18,5 @@ pub trait InstallerLifecycle: Send + Sync {
     fn mise_status(&self) -> Result<MiseStatus, WhichcraftError>;
     /// Fetches a newly pinned mise when an older one remains; returns whether anything was fetched.
     fn prepare_mise(&self) -> Result<bool, WhichcraftError>;
+    fn download_mise(&self) -> Result<(), WhichcraftError>;
 }

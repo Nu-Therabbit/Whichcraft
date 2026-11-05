@@ -20,11 +20,11 @@ interface Props {
 
 const NAV_PATHS: Record<ShellPage, string> = {
   tools: "M2 3h12v10H2zM5 6l2 2-2 2m4 0h2",
+  catalog: "M2 3h12v10H2zM2 6h12M5 9h6",
   profiles: "M3 2h7v3h3v9H6v-3H3zM6 5h4M6 8h4M8 11h3",
   environment: "M5 2L2 5l3 3m6 0l3 3-3 3M9 2L7 14",
   settings: "M2 4h12M2 12h12M5 2v4m6 4v4",
-  "git-config": "M5 2v8a3 3 0 003 3h3M5 5h5a2 2 0 002-2M5 1v2m6 9v2",
-  ssh: "M9 7a3 3 0 10-3-3 3 3 0 003 3zM7 6l-5 5v3h3v-2h2v-2l2-2",
+  "git-ssh": "M5 2v8a3 3 0 003 3h3M5 5h5a2 2 0 002-2M5 1v2m6 9v2",
 };
 
 function NavMark({ page }: { page: ShellPage }) {
@@ -59,7 +59,7 @@ export function ShellSidebar({ activePage, openTool, byTool, onPage, onTool }: P
   const pageLink = (id: ShellPage, label: string) => (
     <a
       key={id}
-      href={shellNavigationHref({ page: id })}
+      href={shellNavigationHref({ page: id, catalogTool: null })}
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
@@ -82,17 +82,16 @@ export function ShellSidebar({ activePage, openTool, byTool, onPage, onTool }: P
       <div ref={nav} className="shell-nav-list">
         <span aria-hidden className="shell-nav-pill" data-hidden={toolFolded} style={{ transform: `translateY(${pill}px)` }} />
         {pageLink("tools", t("desktop_shell.nav_tools"))}
+        {pageLink("catalog", t("catalog.title"))}
         {pageLink("profiles", t("desktop_shell.nav_profiles"))}
         {pageLink("environment", t("desktop_shell.nav_environment"))}
-        <span className="shell-nav-section">{t("configuration.navigation")}</span>
-        {pageLink("git-config", t("configuration.git_title"))}
-        {pageLink("ssh", t("configuration.ssh_title"))}
+        {pageLink("git-ssh", t("desktop_shell.nav_git_ssh"))}
         <div className="shell-nav-rule" />
         <button type="button" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} className="shell-nav-section relative">
           <span className="shell-nav-chevron">
             <Icon name="chevron-down" size={12} aria-hidden />
           </span>
-          {t("desktop_shell.nav_tools_section")}
+          {t("desktop_shell.quick_access")}
           {toolFolded && (
             <span className="min-w-0 truncate font-medium text-fg" translate="no">
               · {TOOL_DISPLAY[openTool].title}

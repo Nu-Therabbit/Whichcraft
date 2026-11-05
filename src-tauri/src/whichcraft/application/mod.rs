@@ -1,6 +1,7 @@
 pub mod app;
 #[cfg(test)]
 mod app_tests;
+mod catalog;
 pub mod configuration;
 #[cfg(all(test, windows))]
 mod configuration_tests;

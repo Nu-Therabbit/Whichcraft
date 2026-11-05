@@ -17,6 +17,7 @@ pub trait Machine: Send + Sync {
     fn read_text(&self, path: &Path) -> Option<String>;
     /// Junctions and symbolic links, which are never treated as installations or removed.
     fn is_reparse_point(&self, path: &Path) -> bool;
+    fn resolve_path(&self, path: &Path) -> Option<PathBuf>;
     /// A variable of this process's environment, such as ProgramFiles or LOCALAPPDATA.
     fn env_var(&self, name: &str) -> Option<String>;
 }

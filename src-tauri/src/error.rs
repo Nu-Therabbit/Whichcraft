@@ -17,6 +17,9 @@ pub enum WhichcraftError {
 
     #[error("Could not access that account: {0}")]
     OtherUserAccount(String),
+
+    #[error("Pinned mise is not downloaded")]
+    PinnedMiseUnavailable,
 }
 
 // Tauri commands must return serializable errors

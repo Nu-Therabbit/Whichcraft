@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::error::WhichcraftError;
+use crate::whichcraft::domain::catalog::{
+    generic_inventory_ref, ManagedInstallation, RegistryEntry,
+};
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::versions::RemoteVersion;
 use crate::whichcraft::domain::ToolKind;
 use crate::whichcraft::mise::pins::{self, MISE_VERSION};
@@ -11,7 +15,6 @@ use crate::whichcraft::tools::background::background_command;
 
 const FLUTTER_PLUGIN_NAME: &str = "vfox-jdx-vfox-flutter";
 const FLUTTER_PLUGIN_URL: &str = "https://github.com/jdx/vfox-flutter";
-const JAVA_VENDOR_PREFIX: &str = "temurin-";
 /// A second caller waits out a clone in progress, because mise cannot load a half-cloned plugin.
 static FLUTTER_PLUGIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -30,8 +33,13 @@ pub trait MiseRunner {
 /// Spawns the pinned mise.exe with every mise dir pointed into the active install store.
 pub struct ProcessMiseRunner {
     store: PathBuf,
-    /// Uninstalling and listing may run with an older mise still on disk (I-14, I-15).
-    maintenance: bool,
+    mode: RunnerMode,
+}
+
+enum RunnerMode {
+    Download,
+    Present,
+    Maintenance,
 }
 
 impl ProcessMiseRunner {
@@ -39,7 +47,7 @@ impl ProcessMiseRunner {
     pub fn for_store(install_store: &Path) -> Self {
         Self {
             store: install_store.join("_mise"),
-            maintenance: false,
+            mode: RunnerMode::Download,
         }
     }
 
@@ -47,7 +55,14 @@ impl ProcessMiseRunner {
     /// not downloaded yet, so removing works offline right after an app update.
     pub fn for_maintenance(install_store: &Path) -> Self {
         Self {
-            maintenance: true,
+            mode: RunnerMode::Maintenance,
+            ..Self::for_store(install_store)
+        }
+    }
+
+    pub fn present_only(install_store: &Path) -> Self {
+        Self {
+            mode: RunnerMode::Present,
             ..Self::for_store(install_store)
         }
     }
@@ -55,12 +70,23 @@ impl ProcessMiseRunner {
 
 impl MiseRunner for ProcessMiseRunner {
     fn run(&self, args: &[&str]) -> Result<MiseOutput, WhichcraftError> {
-        let exe = if self.maintenance {
-            maintenance_mise()?
-        } else {
-            ensure_mise()?
+        let exe = match self.mode {
+            RunnerMode::Download => ensure_mise()?,
+            RunnerMode::Present => present_mise()?,
+            RunnerMode::Maintenance => maintenance_mise()?,
         };
+        std::fs::create_dir_all(&self.store)?;
         let mut cmd = background_command(&exe);
+        cmd.current_dir(&self.store);
+        for (name, _) in std::env::vars_os() {
+            if name
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("MISE_")
+            {
+                cmd.env_remove(name);
+            }
+        }
         for (k, v) in mise_env(&self.store) {
             cmd.env(k, v);
         }
@@ -102,6 +128,18 @@ pub fn mise_env(store: &Path) -> Vec<(String, String)> {
                 .to_string_lossy()
                 .into_owned(),
         ),
+        (
+            "MISE_SYSTEM_CONFIG_FILE".into(),
+            store
+                .join("config")
+                .join("system.toml")
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        (
+            "MISE_CEILING_PATHS".into(),
+            store.to_string_lossy().into_owned(),
+        ),
     ]
 }
 
@@ -117,6 +155,18 @@ impl crate::whichcraft::ports::tool_manager::ToolManagers for MiseToolManagers {
         Box::new(MiseToolManager::with_runner(ProcessMiseRunner::for_store(
             install_store,
         )))
+    }
+
+    fn for_present(&self, install_store: &Path) -> Box<dyn ToolManager> {
+        Box::new(MiseToolManager::with_runner(
+            ProcessMiseRunner::present_only(install_store),
+        ))
+    }
+
+    fn for_maintenance(&self, install_store: &Path) -> Box<dyn ToolManager> {
+        Box::new(MiseToolManager::with_runner(
+            ProcessMiseRunner::for_maintenance(install_store),
+        ))
     }
 }
 
@@ -137,12 +187,21 @@ impl<R: MiseRunner> MiseToolManager<R> {
         Ok(output.stdout)
     }
 
-    pub fn install(&self, tool: ToolKind, version: &str) -> Result<PathBuf, WhichcraftError> {
-        let name = mise_tool(tool)?;
-        if tool == ToolKind::Flutter {
+    pub fn install(
+        &self,
+        tool: &ManagedToolRef,
+        version: &str,
+    ) -> Result<PathBuf, WhichcraftError> {
+        let token = tool.token(version);
+        if !tool.accepts_release(&token) {
+            return Err(WhichcraftError::InvalidInput(
+                "Version does not belong to the selected distribution".into(),
+            ));
+        }
+        if tool.integrated_kind() == Some(ToolKind::Flutter) {
             self.ensure_flutter_plugin()?;
         }
-        let spec = format!("{name}@{}", mise_version(tool, version));
+        let spec = format!("{}@{token}", tool.backend);
         if let Err(err) = self.run_ok(&["install", &spec]) {
             // Leave nothing half-installed in the store for the inventory to pick up (I-8).
             let _ = self.runner.run(&["uninstall", &spec]);
@@ -152,14 +211,18 @@ impl<R: MiseRunner> MiseToolManager<R> {
     }
 
     /// Removes one installed version; `version` may be in mise's own form (the folder name).
-    pub fn uninstall(&self, tool: ToolKind, version: &str) -> Result<(), WhichcraftError> {
-        let spec = format!("{}@{}", mise_tool(tool)?, mise_version(tool, version));
+    pub fn uninstall(&self, tool: &ManagedToolRef, version: &str) -> Result<(), WhichcraftError> {
+        let spec = format!("{}@{}", tool.backend, tool.token(version));
         self.run_ok(&["uninstall", &spec]).map(|_| ())
     }
 
-    pub fn install_path(&self, tool: ToolKind, version: &str) -> Result<PathBuf, WhichcraftError> {
-        let wanted = mise_version(tool, version);
-        parse_ls(&self.run_ok(&["ls", "--json", mise_tool(tool)?])?)?
+    pub fn install_path(
+        &self,
+        tool: &ManagedToolRef,
+        version: &str,
+    ) -> Result<PathBuf, WhichcraftError> {
+        let wanted = tool.token(version);
+        parse_ls(&self.run_ok(&["ls", "--json", &tool.backend])?)?
             .into_iter()
             .find(|entry| entry.version == wanted)
             .and_then(|entry| entry.install_path)
@@ -192,75 +255,101 @@ impl<R: MiseRunner> MiseToolManager<R> {
 }
 
 impl<R: MiseRunner + Send + Sync> ToolManager for MiseToolManager<R> {
-    fn install(&self, tool: ToolKind, version: &str) -> Result<PathBuf, WhichcraftError> {
+    fn install(&self, tool: &ManagedToolRef, version: &str) -> Result<PathBuf, WhichcraftError> {
         MiseToolManager::install(self, tool, version)
     }
 
-    fn uninstall(&self, tool: ToolKind, version: &str) -> Result<(), WhichcraftError> {
+    fn uninstall(&self, tool: &ManagedToolRef, version: &str) -> Result<(), WhichcraftError> {
         MiseToolManager::uninstall(self, tool, version)
     }
 
-    fn download_size(&self, tool: ToolKind, version: &str) -> Result<Option<u64>, WhichcraftError> {
+    fn download_size(
+        &self,
+        tool: &ManagedToolRef,
+        version: &str,
+    ) -> Result<Option<u64>, WhichcraftError> {
+        let Some(kind) = tool.integrated_kind() else {
+            return Ok(None);
+        };
+        if matches!(kind, ToolKind::Java | ToolKind::Python)
+            && tool.distribution != ManagedToolRef::integrated(kind)?.distribution
+        {
+            return Ok(None);
+        }
         crate::whichcraft::mise::sizes::download_size(
-            tool,
-            version,
+            kind,
+            tool.display_version(version),
             crate::whichcraft::mise::sizes::http_content_length,
         )
     }
 
-    fn list_remote(&self, tool: ToolKind) -> Result<Vec<RemoteVersion>, WhichcraftError> {
-        let name = mise_tool(tool)?;
-        if tool == ToolKind::Flutter {
+    fn list_remote(&self, tool: &ManagedToolRef) -> Result<Vec<RemoteVersion>, WhichcraftError> {
+        if tool.integrated_kind() == Some(ToolKind::Flutter) {
             self.ensure_flutter_plugin()?;
         }
         let entries: Vec<serde_json::Value> =
-            serde_json::from_slice(&self.run_ok(&["ls-remote", "--json", name])?)
+            serde_json::from_slice(&self.run_ok(&["ls-remote", "--json", &tool.backend])?)
                 .map_err(|e| WhichcraftError::InvalidInput(format!("parse ls-remote: {e}")))?;
         Ok(entries
             .iter()
             .filter_map(|e| e.get("version")?.as_str())
-            .filter(|v| tool != ToolKind::Java || v.starts_with(JAVA_VENDOR_PREFIX))
+            .filter(|v| tool.accepts_release(v))
             .map(|v| RemoteVersion {
-                version: display_version(tool, v),
+                version: tool.display_version(v).into(),
                 // `mise ls-remote --json` reports no sizes; they must come from elsewhere.
                 download_bytes: None,
                 install_bytes: None,
             })
             .collect())
     }
-}
 
-/// The mise registry name for a tool. Temurin is a vendor of `java`, not a tool of its own.
-fn mise_tool(tool: ToolKind) -> Result<&'static str, WhichcraftError> {
-    match tool {
-        ToolKind::Java => Ok("java"),
-        ToolKind::Node => Ok("node"),
-        ToolKind::Python => Ok("python"),
-        ToolKind::Go => Ok("go"),
-        ToolKind::Flutter => Ok("vfox:jdx/vfox-flutter"),
-        ToolKind::Git => Err(WhichcraftError::InvalidInput(
-            "Git install via Whichcraft is out of scope".into(),
-        )),
+    fn registry(&self) -> Result<Vec<RegistryEntry>, WhichcraftError> {
+        Ok(serde_json::from_slice(&self.run_ok(&[
+            "registry",
+            "--json",
+            "--hide-aliased",
+        ])?)?)
+    }
+
+    fn inventory(&self, store: &Path) -> Result<Vec<ManagedInstallation>, WhichcraftError> {
+        let rows: std::collections::BTreeMap<String, Vec<serde_json::Value>> =
+            serde_json::from_slice(&self.run_ok(&["ls", "--json"])?)?;
+        let mut inventory = Vec::new();
+        for (key, entries) in rows {
+            let Some(tool_ref) = generic_inventory_ref(&key) else {
+                continue;
+            };
+            inventory.extend(managed_rows(&tool_ref, store, installed_ls(&entries)));
+        }
+        Ok(inventory)
+    }
+
+    fn installed(
+        &self,
+        tool: &ManagedToolRef,
+        store: &Path,
+    ) -> Result<Vec<ManagedInstallation>, WhichcraftError> {
+        let entries = parse_ls(&self.run_ok(&["ls", "--json", &tool.backend])?)?;
+        Ok(managed_rows(tool, store, entries).collect())
     }
 }
 
-/// The version string mise uses, e.g. `21.0.12+101.0.LTS` -> `temurin-21.0.12+101.0.LTS`.
-fn mise_version(tool: ToolKind, version: &str) -> String {
-    if tool == ToolKind::Java && !version.starts_with(JAVA_VENDOR_PREFIX) {
-        format!("{JAVA_VENDOR_PREFIX}{version}")
-    } else {
-        version.to_string()
-    }
-}
-
-fn display_version(tool: ToolKind, mise_version: &str) -> String {
-    if tool == ToolKind::Java {
-        mise_version
-            .trim_start_matches(JAVA_VENDOR_PREFIX)
-            .to_string()
-    } else {
-        mise_version.to_string()
-    }
+fn managed_rows<'a>(
+    tool: &'a ManagedToolRef,
+    store: &'a Path,
+    entries: impl IntoIterator<Item = LsEntry> + 'a,
+) -> impl Iterator<Item = ManagedInstallation> + 'a {
+    entries.into_iter().filter_map(move |entry| {
+        if !tool.accepts_release(&entry.version) {
+            return None;
+        }
+        Some(ManagedInstallation {
+            tool_ref: tool.clone(),
+            version: entry.version,
+            root: entry.install_path?,
+            store: store.into(),
+        })
+    })
 }
 
 struct LsEntry {
@@ -272,8 +361,13 @@ struct LsEntry {
 fn parse_ls(stdout: &[u8]) -> Result<Vec<LsEntry>, WhichcraftError> {
     let entries: Vec<serde_json::Value> = serde_json::from_slice(stdout)
         .map_err(|e| WhichcraftError::InvalidInput(format!("parse mise ls: {e}")))?;
-    Ok(entries
+    Ok(installed_ls(&entries).collect())
+}
+
+fn installed_ls(entries: &[serde_json::Value]) -> impl Iterator<Item = LsEntry> + '_ {
+    entries
         .iter()
+        .filter(|e| e.get("installed").and_then(serde_json::Value::as_bool) == Some(true))
         .filter_map(|e| {
             Some(LsEntry {
                 version: e.get("version")?.as_str()?.to_string(),
@@ -283,7 +377,6 @@ fn parse_ls(stdout: &[u8]) -> Result<Vec<LsEntry>, WhichcraftError> {
                     .map(PathBuf::from),
             })
         })
-        .collect())
 }
 
 /// The abbreviated commit a plugin is checked out at, from `mise plugins ls --urls --refs`.
@@ -339,21 +432,47 @@ fn older_mise(root: &Path, pinned: &str) -> Vec<(String, PathBuf)> {
 
 /// The mise to uninstall or list with: the pinned one once it is on disk, otherwise the newest
 /// one an earlier Whichcraft left (written only after its own hash check), otherwise none.
-fn maintenance_choice(root: &Path, pinned: &str) -> Option<PathBuf> {
+fn maintenance_choice(
+    root: &Path,
+    pinned: &str,
+    verified: impl Fn(&str, &Path) -> bool,
+) -> Option<PathBuf> {
     if root.join(pinned).join("mise.exe").is_file() {
         return None;
     }
     older_mise(root, pinned)
         .into_iter()
-        .next()
+        .find(|(version, exe)| verified(version, exe))
         .map(|(_, exe)| exe)
 }
 
 fn maintenance_mise() -> Result<PathBuf, WhichcraftError> {
-    match maintenance_choice(&mise_root()?, pinned_version()) {
+    match maintenance_choice(&mise_root()?, pinned_version(), verified_maintenance_exe) {
         Some(old) => Ok(old),
-        None => ensure_mise(),
+        None => present_mise(),
     }
+}
+
+fn verified_maintenance_exe(version: &str, exe: &Path) -> bool {
+    static VERIFIED_OLDER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    let Some((_, expected)) = pins::MISE_MAINTENANCE_PINS
+        .iter()
+        .find(|(pin, _)| *pin == version)
+    else {
+        return false;
+    };
+    if exe
+        .parent()
+        .and_then(|dir| reusable_mise(&VERIFIED_OLDER, dir))
+        .is_some()
+    {
+        return true;
+    }
+    if !std::fs::read(exe).is_ok_and(|bytes| sha256_hex(&bytes) == *expected) {
+        return false;
+    }
+    *VERIFIED_OLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(exe.into());
+    true
 }
 
 /// After an app update that pins a newer mise: fetch it if an older one shows that managed
@@ -396,6 +515,14 @@ impl crate::whichcraft::ports::installer_lifecycle::InstallerLifecycle for MiseI
     fn prepare_mise(&self) -> Result<bool, WhichcraftError> {
         prepare_mise()
     }
+
+    fn download_mise(&self) -> Result<(), WhichcraftError> {
+        use std::sync::atomic::Ordering;
+        FETCHING.store(true, Ordering::SeqCst);
+        let result = ensure_mise().map(|_| ());
+        FETCHING.store(false, Ordering::SeqCst);
+        result
+    }
 }
 
 /// The pinned hashes a mise.exe must match before it is run.
@@ -409,9 +536,23 @@ const PINNED: MisePins<'static> = MisePins {
     exe_sha256: pins::MISE_WINDOWS_X64_EXE_SHA256,
 };
 
+// Hashing 230 MB costs about a second, so a verified copy is reused.
+static VERIFIED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+fn present_mise() -> Result<PathBuf, WhichcraftError> {
+    let dir = mise_store_dir()?;
+    if let Some(exe) = reusable_mise(&VERIFIED, &dir) {
+        return Ok(exe);
+    }
+    let exe = dir.join("mise.exe");
+    if !std::fs::read(&exe).is_ok_and(|bytes| sha256_hex(&bytes) == PINNED.exe_sha256) {
+        return Err(WhichcraftError::PinnedMiseUnavailable);
+    }
+    *VERIFIED.lock().unwrap_or_else(|e| e.into_inner()) = Some(exe.clone());
+    Ok(exe)
+}
+
 fn ensure_mise() -> Result<PathBuf, WhichcraftError> {
-    // Hashing 230 MB costs about a second, so a verified copy is reused.
-    static VERIFIED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
     // The background fetch and an install started meanwhile must not download twice.
     static DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let dir = mise_store_dir()?;
@@ -562,7 +703,12 @@ mod tests {
     #[test]
     fn a_failed_install_is_cleaned_out_of_the_store() {
         let mgr = MiseToolManager::with_runner(FakeRunner::default().fail("install node@22.23.4"));
-        let err = mgr.install(ToolKind::Node, "22.23.4").unwrap_err();
+        let err = mgr
+            .install(
+                &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+                "22.23.4",
+            )
+            .unwrap_err();
         assert!(err.to_string().contains("network unreachable"));
         assert_eq!(
             *mgr.runner.calls.lock().unwrap(),
@@ -610,12 +756,12 @@ mod tests {
         let newest_old = put_mise(dir.path(), "2026.10.3");
         put_mise(dir.path(), "2026.9.30");
         assert_eq!(
-            maintenance_choice(dir.path(), "2026.11.0"),
+            maintenance_choice(dir.path(), "2026.11.0", |_, _| true),
             Some(newest_old)
         );
         put_mise(dir.path(), "2026.11.0");
         assert_eq!(
-            maintenance_choice(dir.path(), "2026.11.0"),
+            maintenance_choice(dir.path(), "2026.11.0", |_, _| true),
             None,
             "the pinned one is used once present"
         );
@@ -640,7 +786,10 @@ mod tests {
         .unwrap();
         assert!(fetched);
         assert!(!old.exists());
-        assert_eq!(maintenance_choice(dir.path(), "2026.11.0"), None);
+        assert_eq!(
+            maintenance_choice(dir.path(), "2026.11.0", |_, _| true),
+            None
+        );
     }
 
     #[test]
@@ -653,9 +802,16 @@ mod tests {
     #[test]
     fn uninstall_names_the_version_the_way_mise_stored_it() {
         let mgr = MiseToolManager::with_runner(FakeRunner::default());
-        mgr.uninstall(ToolKind::Java, "temurin-21.0.12+101.0.LTS")
-            .unwrap();
-        mgr.uninstall(ToolKind::Flutter, "3.32.4-stable").unwrap();
+        mgr.uninstall(
+            &ManagedToolRef::integrated(ToolKind::Java).unwrap(),
+            "temurin-21.0.12+101.0.LTS",
+        )
+        .unwrap();
+        mgr.uninstall(
+            &ManagedToolRef::integrated(ToolKind::Flutter).unwrap(),
+            "3.32.4-stable",
+        )
+        .unwrap();
         assert_eq!(
             *mgr.runner.calls.lock().unwrap(),
             vec![
@@ -673,7 +829,10 @@ mod tests {
         let mgr =
             MiseToolManager::with_runner(FakeRunner::default().reply("ls --json java", JAVA_LS));
         let path = mgr
-            .install(ToolKind::Java, "21.0.12+101.0.LTS")
+            .install(
+                &ManagedToolRef::integrated(ToolKind::Java).unwrap(),
+                "21.0.12+101.0.LTS",
+            )
             .expect("install");
         assert_eq!(
             mgr.runner.calls.lock().unwrap().first().map(String::as_str),
@@ -688,31 +847,72 @@ mod tests {
         let mgr = MiseToolManager::with_runner(
             FakeRunner::default().reply("ls-remote --json java", remote),
         );
-        let versions = mgr.list_remote(ToolKind::Java).unwrap();
+        let versions = mgr
+            .list_remote(&ManagedToolRef::integrated(ToolKind::Java).unwrap())
+            .unwrap();
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].version, "21.0.12+101.0.LTS");
         assert_eq!(versions[0].download_bytes, None);
     }
 
     #[test]
+    fn cpython_only_lists_and_installs_cpython_releases() {
+        let runner = FakeRunner::default().reply(
+            "ls-remote --json python",
+            r#"[{"version":"pypy3.10-7.3.23"},{"version":"3.13.2"}]"#,
+        );
+        let mgr = MiseToolManager::with_runner(runner);
+        let versions = mgr
+            .list_remote(&ManagedToolRef::integrated(ToolKind::Python).unwrap())
+            .unwrap();
+        assert_eq!(
+            versions
+                .iter()
+                .map(|v| v.version.as_str())
+                .collect::<Vec<_>>(),
+            ["3.13.2"]
+        );
+        assert!(mgr
+            .install(
+                &ManagedToolRef::integrated(ToolKind::Python).unwrap(),
+                "pypy3.10-7.3.23"
+            )
+            .is_err());
+        assert_eq!(
+            *mgr.runner.calls.lock().unwrap(),
+            ["ls-remote --json python"]
+        );
+    }
+
+    #[test]
     fn install_path_matches_the_exact_version_only() {
-        let ls = r#"[{"version":"22.13.0","install_path":"C:\\n\\22.13.0"},{"version":"22.1.0","install_path":"C:\\n\\22.1.0"}]"#;
+        let ls = r#"[{"version":"22.13.0","installed":false,"install_path":"C:\\n\\22.13.0"},{"version":"22.1.0","installed":true,"install_path":"C:\\n\\22.1.0"}]"#;
         let mgr = MiseToolManager::with_runner(FakeRunner::default().reply("ls --json node", ls));
         assert_eq!(
-            mgr.install_path(ToolKind::Node, "22.1.0").unwrap(),
+            mgr.install_path(
+                &ManagedToolRef::integrated(ToolKind::Node).unwrap(),
+                "22.1.0"
+            )
+            .unwrap(),
             PathBuf::from("C:\\n\\22.1.0")
         );
-        assert!(mgr.install_path(ToolKind::Node, "22.1").is_err());
+        assert!(mgr
+            .install_path(&ManagedToolRef::integrated(ToolKind::Node).unwrap(), "22.1")
+            .is_err());
     }
 
     #[test]
     fn flutter_install_pins_the_plugin_first() {
         let runner = FakeRunner::default().reply(
             "ls --json vfox:jdx/vfox-flutter",
-            r#"[{"version":"3.47.7","install_path":"C:\\f\\3.47.7"}]"#,
+            r#"[{"version":"3.47.7","installed":true,"install_path":"C:\\f\\3.47.7"}]"#,
         );
         let mgr = MiseToolManager::with_runner(runner);
-        mgr.install(ToolKind::Flutter, "3.47.7").unwrap();
+        mgr.install(
+            &ManagedToolRef::integrated(ToolKind::Flutter).unwrap(),
+            "3.47.7",
+        )
+        .unwrap();
         let calls = mgr.runner.calls.lock().unwrap();
         let pinned = format!(
             "plugins install vfox-jdx-vfox-flutter https://github.com/jdx/vfox-flutter#{}",
@@ -786,7 +986,11 @@ mod tests {
         let mgr = MiseToolManager::with_runner(CloningRunner::default());
         std::thread::scope(|scope| {
             let lists: Vec<_> = (0..2)
-                .map(|_| scope.spawn(|| mgr.list_remote(ToolKind::Flutter)))
+                .map(|_| {
+                    scope.spawn(|| {
+                        mgr.list_remote(&ManagedToolRef::integrated(ToolKind::Flutter).unwrap())
+                    })
+                })
                 .collect();
             for list in lists {
                 assert!(list.join().unwrap().is_ok());
@@ -888,8 +1092,20 @@ mod tests {
 
     #[test]
     fn git_cannot_be_installed() {
-        let mgr = MiseToolManager::with_runner(FakeRunner::default());
-        assert!(mgr.install(ToolKind::Git, "2.55.0").is_err());
-        assert!(mgr.runner.calls.lock().unwrap().is_empty());
+        assert!(ManagedToolRef::integrated(ToolKind::Git).is_err());
+    }
+
+    #[test]
+    fn offline_engine_requires_the_qualified_executable_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        for version in ["2026.9.18", "2026.99.0"] {
+            let folder = dir.path().join(version);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("mise.exe"), b"not the qualified engine").unwrap();
+        }
+        assert_eq!(
+            maintenance_choice(dir.path(), pinned_version(), verified_maintenance_exe),
+            None
+        );
     }
 }

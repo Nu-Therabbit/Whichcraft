@@ -24,7 +24,7 @@ export function ShellAppRecoveryBanner() {
         >
           <p className="text-warn">
             {t("tools.uninstall.unfinished", {
-              name: `${u.installation.vendor} ${u.installation.version}`,
+              name: `${"vendor" in u.installation ? u.installation.vendor : u.installation.toolRef.backend} ${u.installation.version}`,
               path: u.installation.root,
             })}
           </p>

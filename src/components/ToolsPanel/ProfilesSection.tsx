@@ -64,7 +64,7 @@ function MissingList({
                   version: m.installVersion,
                   size: m.downloadBytes != null ? formatBytes(m.downloadBytes) : t("tools.profiles.size_unknown"),
                 })
-              : t("tools.profiles.cannot_install")}
+              : t(m.reason === "legacyPython" ? "catalog.legacy_python_pin" : "tools.profiles.cannot_install")}
           </li>
         ))}
       </ul>

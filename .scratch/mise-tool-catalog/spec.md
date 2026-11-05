@@ -83,15 +83,15 @@ Use the rest of the selected navigation A. Combine the Git config and SSH entry 
 - **Catalog source.** Read rows from `mise registry --json --hide-aliased` run by the pinned mise in the isolated environment. Each row has `short`, `backends` (in mise's preference order), `description`, and optionally `bins`, `aliases` and `url`. It has no version or operating-system data. Search matches `short` and `aliases`. The table represents the registry rather than a fixed list copied from the prototype.
 - **Integrated rows.** The registry rows `java`, `node`, `python` and `go` are the integrated tools. `flutter` is the integrated Flutter tool and keeps the pinned `vfox:jdx/vfox-flutter` plugin, even though the registry now lists `http:flutter` first. Git has no registry row and keeps its current discovery and switch flow. Every other row is an additional mise tool.
 - **Backend eligibility (v1).** Install is enabled only through these backends:
-  - `core:` tools listed in the qualification allowlist (ticket 04). This always includes the integrated tools and adds others, such as Bun, only when they pass qualification.
-  - `aqua:` packages whose `mise registry --json --security <short>` reports a checksum feature, checked once when the version view opens. Aqua packages are pinned by the registry built into the mise binary. Ticket 04 must show what the pinned mise does with a release that has no checksum. If it installs without verifying, aqua stays disabled until a verifying mode exists.
+  - `core:` tools listed in the [qualification allowlist](qualification.md). This includes the integrated core tools and adds Bun, Deno, .NET SDK and Zig.
+  - The existing pinned Flutter plugin retains its integrated install path.
 
   Install is disabled, with a reason, for every other backend family:
   - Needs another toolchain or a shared location: `npm`, `pypi`, `cargo`, `go`, `gem`, `conda` and `spm`.
   - Runs unpinned plugin code: `vfox` and `asdf`, except the existing Flutter pin.
-  - Downloads from a source that the pin does not verify: `github`, `gitlab`, `http` and `packslip`.
+  - Downloads from a source that the pin does not guarantee to verify: `aqua`, `github`, `gitlab`, `http` and `packslip`. The pinned Aqua backend installed a release without a published digest during qualification. Its rows are browsable and its new installs stay disabled in v1.
 
-  An entry whose preferred backend is ineligible but which lists an eligible alternative installs through that alternative, and the version view names the backend used. For example, `1password` installs through `aqua:1password/cli`. A registry name alone is not evidence that a Windows build exists. Neither is an aqua `ls-remote` result, which lists tags filtered by the package recipe; the Windows x64 asset is resolved only at install time. The UI therefore never claims Windows support before an install succeeds. Aqua version tiles read as "listed by mise", and the summary says the Windows build is checked during install. An install failure is classified as one of:
+  An entry whose preferred backend is ineligible but which lists an eligible alternative installs through that alternative, and the version view names the backend used. A registry name or a remote release list cannot confirm that a Windows x64 build exists for an individual release. An install failure is classified as one of:
   - no Windows x64 build for this release
   - checksum missing or mismatched
   - network unavailable
@@ -195,3 +195,4 @@ Use the rest of the selected navigation A. Combine the Git config and SSH entry 
   - The legacy Python pin evidence rule now also covers `pin_means`, `profiles_using`, `repoint_profiles` and the Uninstall review.
   - Ticket 09 now depends on 01.
   - Ticket 04 starts only with an isolated runner.
+- 2026-11-05: Windows qualification confirmed four additional core tools and nine full JDK distributions. Aqua remains disabled for new installs because the pinned engine accepted `dust@0.8.6` without a published checksum. The old pinned engine can list and remove exact core and Aqua releases. See [qualification](qualification.md).

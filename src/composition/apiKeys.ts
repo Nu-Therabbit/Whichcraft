@@ -35,6 +35,13 @@ const _assertEnvironmentApiKeys: _MissingEnvironmentApiKeys extends never ? true
 void _assertEnvironmentApiKeys;
 
 export const TOOLS_API_KEYS = [
+  "listCatalog",
+  "downloadCatalogEngine",
+  "catalogVersions",
+  "catalogSize",
+  "installCatalog",
+  "otherTools",
+  "uninstallCatalog",
   "listToolInstallations",
   "planToolApply",
   "applyToolPlan",

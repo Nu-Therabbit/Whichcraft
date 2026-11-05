@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::error::WhichcraftError;
-use crate::whichcraft::domain::ToolKind;
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 
 /// How a vendor uninstaller ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub trait Uninstaller: Send + Sync {
     fn uninstall_managed(
         &self,
         store: &Path,
-        tool: ToolKind,
+        tool: &ManagedToolRef,
         mise_version: &str,
     ) -> Result<(), WhichcraftError>;
 }

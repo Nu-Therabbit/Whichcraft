@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::catalog::ManagedInstallation;
 use super::installation::ToolInstallation;
+use super::managed_tool::ManagedToolRef;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(
@@ -17,6 +19,8 @@ pub enum UninstallMethod {
     Managed {
         store: PathBuf,
         mise_version: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool_ref: Option<ManagedToolRef>,
     },
     /// The registered uninstaller, run with its normal UI.
     Uninstaller { program: String, args: Vec<String> },
@@ -83,12 +87,28 @@ pub struct UninstallRecord {
     pub started_at: String,
     /// `None` while the uninstaller runs; still `None` afterwards means the app did not see it end.
     pub finished_at: Option<String>,
-    pub installation: ToolInstallation,
+    pub installation: UninstallTarget,
     pub method: UninstallMethod,
     /// The journal of the switch applied first, when the installation was selected or effective.
     pub switch_plan_id: Option<String>,
     pub outcome: Option<UninstallOutcome>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum UninstallTarget {
+    Integrated(ToolInstallation),
+    Additional(ManagedInstallation),
+}
+
+impl UninstallTarget {
+    pub fn root(&self) -> &PathBuf {
+        match self {
+            Self::Integrated(installation) => &installation.root,
+            Self::Additional(installation) => &installation.root,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -244,7 +244,10 @@ describe("desktop shell switch apply and undo", () => {
     renderShell({
       listToolInstallations: async (tool: string) => (tool === "java" ? [before, target] : []),
       planToolApply: vi.fn(async () => plan),
-      listRemoteVersions: vi.fn(async () => {
+      listCatalog: async () => [{ short: "flutter", integrated: "flutter", aliases: [], description: "",
+        backends: ["vfox:jdx/vfox-flutter"], toolRef: { backend: "vfox:jdx/vfox-flutter", distribution: null },
+        distributions: [], unavailable: null }],
+      catalogVersions: vi.fn(async () => {
         throw new Error("mise ls-remote failed");
       }),
     });

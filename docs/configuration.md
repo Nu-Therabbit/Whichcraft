@@ -1,6 +1,6 @@
 # Git and SSH configuration
 
-Open **Git config** or **SSH** under Configuration in the sidebar. These workspaces manage configuration files independently of Tool Installation Selections and Tool Profiles. Git/SSH labels currently use English fallback in other interface languages.
+Open **Git & SSH** in the sidebar and choose **Git config** or **SSH**. Both tabs share the repository choice. Each tab keeps its own executable choice. The page manages configuration files independently of Tool Installation Selections and Tool Profiles. Configuration details use English fallback in other interface languages.
 
 ## Inspect a repository
 

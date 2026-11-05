@@ -79,7 +79,7 @@ impl crate::whichcraft::ports::uninstaller::Uninstaller for MachineUninstaller {
     fn uninstall_managed(
         &self,
         store: &Path,
-        tool: crate::whichcraft::domain::ToolKind,
+        tool: &crate::whichcraft::domain::managed_tool::ManagedToolRef,
         version: &str,
     ) -> Result<(), WhichcraftError> {
         if let Some(dir) = crate::whichcraft::domain::store_layout::mise_installs_dir(store, tool) {

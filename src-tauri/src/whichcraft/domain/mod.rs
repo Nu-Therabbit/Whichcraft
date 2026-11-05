@@ -1,12 +1,14 @@
 //! Whichcraft's domain: types and rules with no I/O. Everything else depends on this module;
 //! it depends on nothing in Whichcraft but itself (ADR-0005).
 
+pub mod catalog;
 pub mod configuration;
 pub mod configuration_document;
 pub mod configuration_secrets;
 pub mod env;
 pub mod installation;
 pub mod journal;
+pub mod managed_tool;
 pub mod path;
 pub mod plan;
 pub mod profiles;

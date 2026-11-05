@@ -179,11 +179,11 @@ function ConfigurationStory({
         <ConfigurationProvider>
           <div className="desktop-workbench @container" style={{ height: "100vh", minHeight: 0 }}>
             <ShellSidebar
-              activePage={shown}
+              activePage="git-ssh"
               openTool={null}
               byTool={byTool}
               onPage={(page) => {
-                if (page === "git-config" || page === "ssh") setShown(page);
+                if (page === "git-ssh") setShown("git-config");
               }}
               onTool={() => {}}
             />

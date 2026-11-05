@@ -54,12 +54,20 @@ fn probe_python(root: &Path, managed: bool) -> Option<ToolInstallation> {
     if is_reparse_point(&python_exe) || !python_exe.is_file() || !lib.is_dir() {
         return None;
     }
-    let version = run_version_cmd(&python_exe, &["--version"])
-        .map(|s| s.trim_start_matches("Python ").to_string())
-        .unwrap_or_else(|| "unknown".into());
+    let output = run_version_cmd(&python_exe, &["--version"]);
+    let (vendor, version) = match output.as_deref() {
+        Some(output) => match crate::whichcraft::domain::managed_tool::pypy_release(output) {
+            Some(version) => ("PyPy", version),
+            None if output.starts_with("Python ") && !output.contains("PyPy") => {
+                ("CPython", output.trim_start_matches("Python ").into())
+            }
+            None => ("Python", output.into()),
+        },
+        None => ("Python", "unknown".into()),
+    };
     Some(ToolInstallation {
         tool: ToolKind::Python,
-        vendor: "Python".into(),
+        vendor: vendor.into(),
         version,
         root: root.to_path_buf(),
         managed,
