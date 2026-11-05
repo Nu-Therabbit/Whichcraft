@@ -136,7 +136,12 @@ describe("desktop Catalog", () => {
     await user.click(await screen.findByRole("button", { name: "1.4.4" }));
     await user.click(screen.getByRole("button", { name: "Install", exact: true }));
     await user.click(await screen.findByRole("button", { name: en.catalog.view_installation }));
-    expect(installCatalog).toHaveBeenCalledWith("bun", null, "1.4.4", "C:\\store");
+    expect(installCatalog).toHaveBeenCalledWith({
+      short: "bun",
+      distribution: null,
+      version: "1.4.4",
+      store: "C:\\store",
+    });
     const otherTools = await screen.findByRole("region", { name: en.catalog.other_tools });
     const uninstall = await within(otherTools).findByRole("button", {
       name: en.tools.uninstall_button,
@@ -149,6 +154,27 @@ describe("desktop Catalog", () => {
     expect(await within(otherTools).findByText(en.catalog.removed)).toBeInTheDocument();
     expect(uninstallCatalog).toHaveBeenCalledWith(bunInstall);
     expect(applyToolPlan).not.toHaveBeenCalled();
+  });
+
+  it("reports the newest stable Python version while leaving prereleases selectable", async () => {
+    const user = userEvent.setup();
+    const python: CatalogTool = {
+      ...java,
+      short: "python",
+      integrated: "python",
+      backends: ["core:python"],
+      toolRef: { backend: "python", distribution: "cpython" },
+      distributions: ["cpython", "pypy"],
+    };
+    renderShell({
+      listCatalog: async () => [python],
+      catalogVersions: async () => [release("3.15.2"), release("3.16.0a1")],
+    });
+    await user.click(screen.getByRole("link", { name: "Catalog" }));
+    await user.click(await screen.findByRole("button", { name: "Versions · Python" }));
+    expect(await screen.findByRole("button", { name: "3.16.0a1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: en.catalog.back }));
+    expect(await screen.findByRole("cell", { name: "3.15.2" })).toBeInTheDocument();
   });
 
   it("drops a previous distribution response and closes back to the Java sheet after retry", async () => {

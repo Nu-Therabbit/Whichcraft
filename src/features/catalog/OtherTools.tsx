@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
-import { useAppServices } from "../../composition/AppServicesContext";
-import { useWriteCoordinator } from "../../coordination/WriteCoordinatorContext";
 import { useI18n } from "../../hooks/useI18n";
 import type { ManagedInstallation } from "./types";
 import type { CatalogRead } from "./useCatalog";
+import { useOtherTools } from "./useOtherTools";
 
 export function OtherTools({
   inventory,
@@ -19,11 +18,18 @@ export function OtherTools({
   reload: () => void;
 }) {
   const { t } = useI18n();
-  const { tools, platform } = useAppServices();
-  const coordination = useWriteCoordinator();
-  const [review, setReview] = useState<ManagedInstallation | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const {
+    state: { review, busy, notice },
+    send,
+  } = useOtherTools(reload);
+  const message =
+    notice?.kind === "error"
+      ? notice.message
+      : notice?.kind === "incomplete"
+        ? t("catalog.uninstall_incomplete")
+        : notice?.kind === "removed"
+          ? t("catalog.removed")
+          : null;
   const result = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -39,38 +45,8 @@ export function OtherTools({
   }, [target, inventory, onFocusTarget]);
 
   useEffect(() => {
-    if (!review && notice && !notice.error) result.current?.focus();
+    if (!review && notice?.kind === "removed") result.current?.focus();
   }, [review, notice]);
-
-  async function remove() {
-    if (!review || busy) return;
-    const admission = coordination.tryBeginToolsWrite("uninstall");
-    if (!admission.ok) {
-      setNotice({ error: true, message: admission.reason });
-      return;
-    }
-    setBusy(true);
-    setNotice(null);
-    let success = false;
-    try {
-      const outcome = await tools.uninstallCatalog(review);
-      success = outcome.status === "removed";
-      if (success) {
-        setReview(null);
-        setNotice({ error: false, message: t("catalog.removed") });
-        reload();
-      } else {
-        const message =
-          outcome.status === "blocked" ? outcome.reason : t("catalog.uninstall_incomplete");
-        setNotice({ error: true, message });
-      }
-    } catch (error) {
-      setNotice({ error: true, message: String(error) });
-    } finally {
-      setBusy(false);
-      coordination.endToolsWrite(admission.admission, success ? "success" : "failure");
-    }
-  }
 
   return (
     <section className="mt-5 space-y-2" aria-labelledby="other-tools-heading">
@@ -81,10 +57,10 @@ export function OtherTools({
         <p
           ref={result}
           tabIndex={-1}
-          role={notice.error ? "alert" : "status"}
-          className={notice.error ? "text-danger" : "text-success"}
+          role={notice.kind === "removed" ? "status" : "alert"}
+          className={notice.kind === "removed" ? "text-success" : "text-danger"}
         >
-          {notice.message}
+          {message}
         </p>
       )}
       {inventory.status === "loading" && <p className="text-sm text-muted">{t("app.loading")}</p>}
@@ -124,21 +100,14 @@ export function OtherTools({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() =>
-                    void platform
-                      .openFolder(installation.root)
-                      .catch((error) => setNotice({ error: true, message: String(error) }))
-                  }
+                  onClick={() => send({ type: "openFolder", root: installation.root })}
                 >
                   {t("tools.uninstall.open_folder")}
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    setNotice(null);
-                    setReview(installation);
-                  }}
+                  onClick={() => send({ type: "review", installation })}
                 >
                   {t("tools.uninstall_button")}
                 </Button>
@@ -150,12 +119,7 @@ export function OtherTools({
         open={review !== null}
         title={t("catalog.review_uninstall")}
         size="md"
-        onClose={() => {
-          if (!busy) {
-            setReview(null);
-            setNotice(null);
-          }
-        }}
+        onClose={() => send({ type: "close" })}
       >
         {review && (
           <div className="p-4 space-y-3">
@@ -167,10 +131,10 @@ export function OtherTools({
             </p>
             {notice && (
               <p role="alert" className="text-danger wrap-anywhere">
-                {notice.message}
+                {message}
               </p>
             )}
-            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+            <Button variant="danger" disabled={busy} onClick={() => send({ type: "remove" })}>
               {t(busy ? "catalog.removing" : "tools.uninstall_button")}
             </Button>
           </div>

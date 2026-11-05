@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::error::MiseInstallFailure;
 use serde::{Deserialize, Serialize};
 
 use super::managed_tool::ManagedToolRef;
@@ -152,6 +153,15 @@ pub struct CatalogVersion {
     pub installed_root: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogInstallRequest {
+    pub short: String,
+    pub distribution: Option<String>,
+    pub version: String,
+    pub store: PathBuf,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum CatalogInstallResult {
@@ -162,7 +172,7 @@ pub enum CatalogInstallResult {
         root: PathBuf,
     },
     Failed {
-        reason: &'static str,
+        reason: MiseInstallFailure,
         message: String,
     },
 }

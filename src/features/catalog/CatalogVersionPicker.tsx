@@ -1,17 +1,11 @@
-import { useEffect, useState } from "react";
 import { formatBytes } from "../../components/ToolsPanel/InstallSection";
 import { StoreConfirm } from "../../components/ToolsPanel/StoreConfirm";
 import { Button } from "../../components/ui/Button";
 import { ToolLogo } from "../../components/ui/ToolLogo";
-import { useAppServices } from "../../composition/AppServicesContext";
-import { useWriteCoordinator } from "../../coordination/WriteCoordinatorContext";
 import { useI18n } from "../../hooks/useI18n";
-import { useTools } from "../tools/ToolsContext";
-import { installStoreGate } from "../shell/installStoreGate";
 import { TOOL_DISPLAY } from "../shell/overviewTools";
-import type { CatalogTool, CatalogVersion } from "./types";
-
-type Size = { downloadBytes: number | null; diskBytes: number | null };
+import type { CatalogTool } from "./types";
+import { useVersionPicker, type VersionPickerEvents } from "./useVersionPicker";
 
 function distributionLabel(distribution: string) {
   if (distribution === "cpython") return "CPython";
@@ -23,131 +17,24 @@ export function catalogToolName(tool: CatalogTool) {
   return tool.integrated ? TOOL_DISPLAY[tool.integrated].title : tool.short;
 }
 
-interface Props {
+interface Props extends VersionPickerEvents {
   tool: CatalogTool;
-  onInstalled?: (root: string) => void;
   onView?: (root: string) => void;
-  onLatest: (short: string, latest: string | null) => void;
-  onBusy?: (busy: boolean) => void;
   unavailable: readonly string[];
-  onUnavailable: (short: string, token: string) => void;
 }
 
-export function CatalogVersionPicker({
-  tool,
-  onInstalled,
-  onView,
-  onLatest,
-  onBusy,
-  unavailable,
-  onUnavailable,
-}: Props) {
-  const { tools } = useAppServices();
+export function CatalogVersionPicker({ tool, onView, unavailable, ...events }: Props) {
   const { t } = useI18n();
-  const coordination = useWriteCoordinator();
-  const { state, dispatch } = useTools();
-  const [distribution, setDistribution] = useState(tool.toolRef?.distribution ?? null);
-  const [retry, setRetry] = useState(0);
-  const [rows, setRows] = useState<CatalogVersion[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [chosen, setChosen] = useState<CatalogVersion | null>(null);
-  const [size, setSize] = useState<Size | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
-  const [installedRoot, setInstalledRoot] = useState<string | null>(null);
-  const store = state.settings?.installStore ?? "";
-  const gate = installStoreGate(state.settings, dispatch);
+  const { state, send, gate, store, settings, savingSettings, settingsError } = useVersionPicker(
+    tool,
+    events,
+  );
+  const { distribution, rows, loadError, filter, chosen, size, busy, failure } = state;
+  const installError =
+    failure &&
+    (failure.reason === "other" ? failure.message : t(`catalog.failure_${failure.reason}`));
   const title = catalogToolName(tool);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same release list.
-  useEffect(() => {
-    if (!tool.toolRef || !store) return;
-    let current = true;
-    setRows(null);
-    setLoadError(null);
-    void tools.catalogVersions(tool.short, distribution).then(
-      (result) => {
-        if (!current) return;
-        const newestFirst = [...result].reverse();
-        setRows(newestFirst);
-        setChosen((previous) => previous ? result.find((row) => row.token === previous.token) ?? null : null);
-        onLatest(
-          tool.short,
-          newestFirst.find(
-            ({ version }) => !/(?:nightly|preview|alpha|beta|canary|[.-]rc\d*)/i.test(version),
-          )?.version ?? null,
-        );
-      },
-      (error) => {
-        if (current) setLoadError(String(error));
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [tools, tool, distribution, onLatest, retry, store]);
-
-  useEffect(() => {
-    if (!chosen || chosen.installedRoot) return;
-    let current = true;
-    void tools.catalogSize(tool.short, distribution, chosen.token).then(
-      (result) => {
-        if (current) setSize(result);
-      },
-      () => {},
-    );
-    return () => {
-      current = false;
-    };
-  }, [tools, tool.short, distribution, chosen]);
-
-  function choose(row: CatalogVersion | null) {
-    setChosen(row);
-    setSize(null);
-    setInstallError(null);
-    setInstalledRoot(null);
-  }
-
-  async function install() {
-    if (!chosen || busy || !gate.confirmed) return;
-    const admission = coordination.tryBeginToolsWrite("install");
-    if (!admission.ok) {
-      setInstallError(admission.reason);
-      return;
-    }
-    setBusy(true);
-    onBusy?.(true);
-    setInstallError(null);
-    let success = false;
-    try {
-      const result = await tools.installCatalog(tool.short, distribution, chosen.token, store);
-      if (result.status === "failed") {
-        if (result.reason === "windows") onUnavailable(tool.short, chosen.token);
-        setInstallError(
-          result.reason === "other" ? result.message : t(`catalog.failure_${result.reason}`),
-        );
-        return;
-      }
-      success = true;
-      setInstalledRoot(result.root);
-      setRows(
-        (previous) =>
-          previous?.map((row) =>
-            row.token === chosen.token ? { ...row, installedRoot: result.root } : row,
-          ) ?? null,
-      );
-      onInstalled?.(result.root);
-    } catch (error) {
-      setInstallError(String(error));
-    } finally {
-      setBusy(false);
-      onBusy?.(false);
-      coordination.endToolsWrite(admission.admission, success ? "success" : "failure");
-    }
-  }
-
-  const selectedRoot = installedRoot ?? chosen?.installedRoot;
+  const selectedRoot = chosen?.installedRoot;
   const visible = rows?.filter((row) =>
     row.version.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -176,11 +63,9 @@ export function CatalogVersionPicker({
                 className="config-select mt-1"
                 value={distribution ?? ""}
                 disabled={busy}
-                onChange={(event) => {
-                  choose(null);
-                  setRows(null);
-                  setDistribution(event.target.value);
-                }}
+                onChange={(event) =>
+                  send({ type: "chooseDistribution", distribution: event.target.value })
+                }
               >
                 {tool.distributions.map((id) => (
                   <option key={id} value={id}>
@@ -194,7 +79,7 @@ export function CatalogVersionPicker({
             type="search"
             className="config-select"
             value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            onChange={(event) => send({ type: "filter", filter: event.target.value })}
             aria-label={t("tools.install.filter")}
             placeholder={t("tools.install.filter")}
           />
@@ -203,7 +88,7 @@ export function CatalogVersionPicker({
               <p role="alert" className="text-danger wrap-anywhere">
                 {loadError}
               </p>
-              <Button variant="secondary" onClick={() => setRetry((revision) => revision + 1)}>
+              <Button variant="secondary" onClick={() => send({ type: "retry" })}>
                 {t("catalog.retry")}
               </Button>
             </div>
@@ -223,7 +108,7 @@ export function CatalogVersionPicker({
                     aria-pressed={chosen?.token === row.token}
                     disabled={busy}
                     className={`w-full min-h-12 rounded-control border p-2 text-left break-all hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent ${chosen?.token === row.token ? "border-accent bg-selection" : "border-rim-subtle"}`}
-                    onClick={() => choose(row)}
+                    onClick={() => send({ type: "chooseRelease", release: row })}
                   >
                     <span className="font-mono" translate="no">
                       {row.version}
@@ -274,22 +159,22 @@ export function CatalogVersionPicker({
                 </>
               ) : (
                 <>
-                  {state.settings && !gate.confirmed && (
+                  {settings && !gate.confirmed && (
                     <StoreConfirm
                       installStore={gate.installStore}
-                      busy={busy || state.savingSettings}
+                      busy={busy || savingSettings}
                       onConfirmStore={gate.onConfirm}
                     />
                   )}
-                  {!gate.confirmed && state.error && (
+                  {!gate.confirmed && settingsError && (
                     <p role="alert" className="text-danger">
-                      {state.error}
+                      {settingsError}
                     </p>
                   )}
                   <Button
                     variant="primary"
                     disabled={busy || !gate.confirmed || unavailable.includes(chosen.token)}
-                    onClick={() => void install()}
+                    onClick={() => send({ type: "install" })}
                   >
                     {t(
                       busy

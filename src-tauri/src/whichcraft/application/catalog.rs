@@ -4,9 +4,10 @@ use std::sync::Mutex;
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::whichcraft::domain::catalog::{
-    CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation,
+    CatalogInstallRequest, CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation,
 };
 use crate::whichcraft::domain::managed_tool::ManagedToolRef;
+use crate::whichcraft::domain::store_layout::{mise_install_base, mise_installs_dir};
 use crate::whichcraft::domain::uninstall::{
     UninstallMethod, UninstallOutcome, UninstallRecord, UninstallTarget,
 };
@@ -20,7 +21,7 @@ use super::uninstall::journal_uninstall;
 pub(super) static INSTALLATION_WRITE: Mutex<()> = Mutex::new(());
 
 fn owned_root(machine: &dyn Machine, store: &Path, root: &Path) -> bool {
-    let installs = store.join("_mise").join("data").join("installs");
+    let installs = mise_install_base(store);
     if root == installs || !root.starts_with(&installs) || !machine.is_dir(root) {
         return false;
     }
@@ -60,39 +61,6 @@ fn matching_installation<'a>(
         ));
     }
     Ok(found)
-}
-
-fn reason(message: &str) -> &'static str {
-    let normalized = message.to_ascii_lowercase();
-    if [
-        "unsupported env:",
-        "no windows",
-        "no asset",
-        "asset not found",
-    ]
-    .iter()
-    .any(|value| normalized.contains(value))
-    {
-        "windows"
-    } else if ["checksum", "sha256", "digest mismatch"]
-        .iter()
-        .any(|value| normalized.contains(value))
-    {
-        "checksum"
-    } else if [
-        "error sending request",
-        "connection refused",
-        "connect error",
-        "timed out",
-        "dns error",
-    ]
-    .iter()
-    .any(|value| normalized.contains(value))
-    {
-        "network"
-    } else {
-        "other"
-    }
 }
 
 impl<B: EnvBackend> App<B> {
@@ -171,6 +139,11 @@ impl<B: EnvBackend> App<B> {
         let store = self.store.settings()?.install_store;
         let manager = self.tools.for_present(&store);
         let tool = Self::resolve_catalog_tool(&*manager, short, distribution)?;
+        if !tool.accepts_release(version) {
+            return Err(WhichcraftError::InvalidInput(
+                "Release is not in the selected distribution".into(),
+            ));
+        }
         let download_bytes = manager.download_size(&tool, version)?;
         let disk_bytes = download_bytes.and_then(|bytes| {
             tool.integrated_kind()
@@ -184,26 +157,22 @@ impl<B: EnvBackend> App<B> {
 
     pub fn install_catalog(
         &self,
-        short: &str,
-        distribution: Option<&str>,
-        version: &str,
-        expected_store: &Path,
+        request: &CatalogInstallRequest,
     ) -> Result<CatalogInstallResult, WhichcraftError> {
         let _guard = INSTALLATION_WRITE
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let settings = self.store.settings()?;
         let store = settings.install_store;
-        if !settings.install_store_confirmed || store != expected_store {
+        if !settings.install_store_confirmed || store != request.store {
             return Err(WhichcraftError::InvalidInput(
                 "Confirm the current Install Store before installing".into(),
             ));
         }
-        let mise = store.join("_mise");
-        let data = mise.join("data");
-        let installs = data.join("installs");
-        if [&store, &mise, &data, &installs]
-            .into_iter()
+        let installs = mise_install_base(&store);
+        if installs
+            .ancestors()
+            .take_while(|path| path.starts_with(&store))
             .any(|path| self.machine.is_reparse_point(path))
         {
             return Err(WhichcraftError::InvalidInput(
@@ -211,12 +180,22 @@ impl<B: EnvBackend> App<B> {
             ));
         }
         let manager = self.tools.for_present(&store);
-        let tool = Self::resolve_catalog_tool(&*manager, short, distribution)?;
-        if !tool.accepts_release(version)
-            || !manager
-                .list_remote(&tool)?
-                .iter()
-                .any(|release| tool.token(&release.version) == version)
+        let tool =
+            Self::resolve_catalog_tool(&*manager, &request.short, request.distribution.as_deref())?;
+        let version = &request.version;
+        if !tool.accepts_release(version) {
+            return Err(WhichcraftError::InvalidInput(
+                "Release is not in the selected distribution".into(),
+            ));
+        }
+        let tool_dir = mise_installs_dir(&store, &tool).ok_or_else(|| {
+            WhichcraftError::InvalidInput("The backend has no qualified install directory".into())
+        })?;
+        let target = tool_dir.join(version);
+        if !manager
+            .list_remote(&tool)?
+            .iter()
+            .any(|release| tool.token(&release.version) == version.as_str())
         {
             return Err(WhichcraftError::InvalidInput(
                 "Release is not available for the selected tool and distribution".into(),
@@ -232,6 +211,15 @@ impl<B: EnvBackend> App<B> {
                 "Existing installation has an unverified root".into(),
             ));
         }
+        if target
+            .ancestors()
+            .take_while(|path| path.starts_with(&store))
+            .any(|path| self.machine.is_reparse_point(path))
+        {
+            return Err(WhichcraftError::InvalidInput(
+                "The installation target is a junction or symbolic link".into(),
+            ));
+        }
         let result = manager.install(&tool, version);
         self.catalogs.invalidate();
         match result {
@@ -241,13 +229,10 @@ impl<B: EnvBackend> App<B> {
             Ok(_) => Err(WhichcraftError::InvalidInput(
                 "Installed release has an unverified root".into(),
             )),
-            Err(error) => {
-                let message = error.to_string();
-                Ok(CatalogInstallResult::Failed {
-                    reason: reason(&message),
-                    message,
-                })
+            Err(WhichcraftError::MiseInstall { reason, message }) => {
+                Ok(CatalogInstallResult::Failed { reason, message })
             }
+            Err(error) => Err(error),
         }
     }
 
@@ -258,10 +243,7 @@ impl<B: EnvBackend> App<B> {
         }
         let mut inventory = Vec::new();
         for store in self.store.settings()?.all_install_stores() {
-            if !self
-                .machine
-                .is_dir(&store.join("_mise").join("data").join("installs"))
-            {
+            if !self.machine.is_dir(&mise_install_base(&store)) {
                 continue;
             }
             match self.tools.for_maintenance(&store).inventory(&store) {

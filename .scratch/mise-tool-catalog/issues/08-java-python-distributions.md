@@ -16,6 +16,7 @@ User stories: 14–17, 19, 25. The spec is the source of truth.
 - The distribution list comes from ticket 04's qualified set, and Temurin is preselected. No JRE, JavaFX, NIK, lite or JCEF variants are offered. Tools without meaningful alternatives show no control.
 - Changing the distribution clears the selected version, size result and outstanding request binding. A late response for the previous distribution is discarded.
 - Installed Java from any qualified distribution appears in the Java tool sheet through the existing JDK probe, with its vendor shown.
+- The existing Temurin Update action is offered only for applicable managed installations. Adding a release of another qualified distribution uses its picker so it cannot be switched to Temurin by an update offer.
 - The `IMPLEMENTOR` → distribution table lives in the domain (from ticket 04). `remote_for_pin` uses it in place of the Temurin-only check. Ambiguous or unmapped implementors stay not installable, and the existing message is kept.
 - Python is in scope only if ticket 04 found that PyPy installs. If so, these come first, before any Python distribution control appears:
   - The Python probe (`tools/probes.rs`) reports the implementation as the vendor (CPython or PyPy), using the evidence from ticket 04.

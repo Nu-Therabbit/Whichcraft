@@ -42,7 +42,7 @@ The adapter classifies the observed unsupported-platform and network signals. A 
 
 `mise ls --json` with no tool argument groups exact installed releases by backend key. Core tools use their canonical short key such as `bun`, while jq uses `aqua:jqlang/jq`. Typical installed rows look like `{ "version": "1.4.4", "install_path": "<store>\\_mise\\data\\installs\\bun\\1.4.4", "installed": true, "active": false }`. `ls --json <backend>` returns an array of rows. The failed Aqua and download-path probes did not report an installed row. Requested missing versions and broken alias entries can report an in-store path with `installed: false`.
 
-The current pin installed both Bun and jq in one isolated store. The verified `2026.9.18` binary then passed `config ls`, listed both exact installs with `ls --json` and removed both with the full backend ID and exact token. All five commands returned 0. Its final list contained only broken version aliases with `installed: false`. Whichcraft discards those and rejects reparse points at any level of an owned root.
+The current pin installed both Bun and jq in one isolated store. The verified `2026.9.18` binary then passed `config ls`, listed both exact installs with `ls --json` and removed both with the full backend ID and exact token. All five commands returned 0. Its final list contained only broken version aliases with `installed: false`. Whichcraft discards those and rejects reparse points at any level of an owned root. The SHA-256 of the extracted, qualified older executable is `18a35dddfc8be4af44ff983333eee94fa482e53586536dcf625f0d66fedf0026`.
 
 ## Java distributions
 

@@ -17,7 +17,7 @@ use crate::whichcraft::application::uninstall::UninstallPlan;
 use crate::whichcraft::application::update::UpdateResult;
 use crate::whichcraft::compose::windows_app;
 use crate::whichcraft::domain::catalog::{
-    CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation,
+    CatalogInstallRequest, CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation,
 };
 use crate::whichcraft::domain::profiles::{MissingPin, ProfileMatchStatus, ToolProfile};
 use crate::whichcraft::domain::settings::WhichcraftSettings;
@@ -64,15 +64,9 @@ pub async fn whichcraft_catalog_size(
 
 #[tauri::command]
 pub async fn whichcraft_catalog_install(
-    short: String,
-    distribution: Option<String>,
-    version: String,
-    store: PathBuf,
+    request: CatalogInstallRequest,
 ) -> Result<CatalogInstallResult, WhichcraftError> {
-    off_main(move || {
-        windows_app().install_catalog(&short, distribution.as_deref(), &version, &store)
-    })
-    .await
+    off_main(move || windows_app().install_catalog(&request)).await
 }
 
 #[tauri::command]

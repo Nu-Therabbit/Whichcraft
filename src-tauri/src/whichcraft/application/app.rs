@@ -293,7 +293,21 @@ impl<B: EnvBackend> App<B> {
         &self,
         tool: ToolKind,
     ) -> Result<Vec<UpdateCandidate>, WhichcraftError> {
-        let views = self.list_tools(tool)?;
+        let mut views = self.list_tools(tool)?;
+        if tool == ToolKind::Java {
+            let temurin = ManagedToolRef::integrated(tool)?;
+            // The existing update action resolves Temurin releases. A different managed
+            // distribution can add versions through its picker until it has a matching update feed.
+            views.retain(|view| {
+                !view.installation.managed
+                    || view
+                        .installation
+                        .root
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| temurin.accepts_release(&temurin.token(name)))
+            });
+        }
         let remote = self.remote_versions(tool)?;
         Ok(update_candidates(tool, &views, &remote))
     }

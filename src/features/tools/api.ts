@@ -1,5 +1,5 @@
 import type { UndoResult } from "../../shared/applyUndo";
-import type { CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation } from "../catalog/types";
+import type { CatalogInstallRequest, CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation } from "../catalog/types";
 import type {
   AndroidInventory,
   ApplyToolResult,
@@ -29,7 +29,7 @@ export interface ToolsApi {
   downloadCatalogEngine: () => Promise<void>;
   catalogVersions: (short: string, distribution: string | null) => Promise<CatalogVersion[]>;
   catalogSize: (short: string, distribution: string | null, version: string) => Promise<{ downloadBytes: number | null; diskBytes: number | null }>;
-  installCatalog: (short: string, distribution: string | null, version: string, store: string) => Promise<CatalogInstallResult>;
+  installCatalog: (request: CatalogInstallRequest) => Promise<CatalogInstallResult>;
   otherTools: () => Promise<ManagedInstallation[] | null>;
   uninstallCatalog: (installation: ManagedInstallation) => Promise<UninstallOutcome>;
   listToolInstallations: (tool: ToolKind, refreshCatalog?: boolean) => Promise<ToolInstallationView[]>;

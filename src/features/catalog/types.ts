@@ -36,6 +36,12 @@ export interface ManagedInstallation {
 }
 
 export type CatalogInstallFailure = "windows" | "checksum" | "network" | "other";
+export interface CatalogInstallRequest {
+  short: string;
+  distribution: string | null;
+  version: string;
+  store: string;
+}
 export type CatalogInstallResult =
   | { status: "installed" | "alreadyInstalled"; root: string }
   | { status: "failed"; reason: CatalogInstallFailure; message: string };

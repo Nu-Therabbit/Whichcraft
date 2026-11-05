@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use super::app::App;
 use crate::env_store::{EnvBackend, MemBackend};
-use crate::whichcraft::domain::catalog::{CatalogInstallResult, RegistryEntry};
+use crate::whichcraft::domain::catalog::{
+    CatalogInstallRequest, CatalogInstallResult, RegistryEntry,
+};
 use crate::whichcraft::domain::profiles::{ProfileToolPin, ToolProfile};
 use crate::whichcraft::domain::selection::ToolSelection;
 use crate::whichcraft::domain::settings::WhichcraftSettings;
@@ -91,6 +93,14 @@ fn user_path(app: &App<MemBackend>) -> String {
 fn catalog_install_inventory_and_uninstall_keep_the_exact_store_and_release() {
     let w = world(r"C:\u", true);
     let store = Path::new(STORE);
+    let install = |version: &str| {
+        w.app.install_catalog(&CatalogInstallRequest {
+            short: "bun".into(),
+            distribution: None,
+            version: version.into(),
+            store: store.into(),
+        })
+    };
     w.tools
         .registry_entries
         .lock()
@@ -114,17 +124,17 @@ fn catalog_install_inventory_and_uninstall_keep_the_exact_store_and_release() {
             .backend,
         "core:bun"
     );
-    assert!(w.app.install_catalog("bun", None, "latest", store).is_err());
+    assert!(install("latest").is_err());
     assert!(matches!(
-        w.app.install_catalog("bun", None, "1.4.3", store).unwrap(),
+        install("1.4.3").unwrap(),
         CatalogInstallResult::Installed { .. }
     ));
     assert!(matches!(
-        w.app.install_catalog("bun", None, "1.4.3", store).unwrap(),
+        install("1.4.3").unwrap(),
         CatalogInstallResult::AlreadyInstalled { .. }
     ));
     assert!(matches!(
-        w.app.install_catalog("bun", None, "1.4.4", store).unwrap(),
+        install("1.4.4").unwrap(),
         CatalogInstallResult::Installed { .. }
     ));
     let inventory = w.app.other_tools().unwrap().unwrap();
@@ -164,6 +174,34 @@ fn catalog_rejects_reparse_ancestors_and_missing_roots_on_listing_and_apply() {
     w.tools.generic_installed.lock().unwrap().push(item.clone());
     assert_eq!(w.app.other_tools().unwrap().unwrap(), [item.clone()]);
     w.machine.add_reparse_point(root.parent().unwrap().into());
+    w.tools
+        .registry_entries
+        .lock()
+        .unwrap()
+        .push(RegistryEntry {
+            short: "bun".into(),
+            backends: vec!["core:bun".into()],
+            description: String::new(),
+            aliases: vec![],
+        });
+    w.tools
+        .generic_remote
+        .lock()
+        .unwrap()
+        .insert("core:bun".into(), vec!["1.4.5".into()]);
+    assert!(w
+        .app
+        .install_catalog(&CatalogInstallRequest {
+            short: "bun".into(),
+            distribution: None,
+            version: "1.4.5".into(),
+            store: item.store.clone(),
+        })
+        .is_err());
+    assert_eq!(
+        w.tools.generic_installed.lock().unwrap().as_slice(),
+        &[item.clone()]
+    );
     assert!(w.app.other_tools().unwrap().unwrap().is_empty());
     assert!(matches!(
         w.app.uninstall_catalog(&item).unwrap(),
@@ -172,6 +210,29 @@ fn catalog_rejects_reparse_ancestors_and_missing_roots_on_listing_and_apply() {
     w.machine.remove_tree(&root);
     assert!(w.app.other_tools().unwrap().unwrap().is_empty());
     assert!(w.app.store.uninstall_records().unwrap().is_empty());
+}
+
+#[test]
+fn another_managed_jdk_distribution_never_receives_a_temurin_update() {
+    let w = world(r"C:\u", true);
+    w.tools.offer(ToolKind::Java, &["21.0.15"]);
+    for (token, vendor) in [
+        ("zulu-21.54.109.0", "Azul Systems, Inc."),
+        ("temurin-21.0.13", "Eclipse Adoptium"),
+    ] {
+        w.machine.add_install(ToolInstallation {
+            tool: ToolKind::Java,
+            vendor: vendor.into(),
+            version: "21.0.13".into(),
+            root: Path::new(STORE)
+                .join(r"_mise\data\installs\java")
+                .join(token),
+            managed: true,
+        });
+    }
+    let updates = w.app.update_candidates(ToolKind::Java).unwrap();
+    assert_eq!(updates.len(), 1);
+    assert!(updates[0].root.ends_with("temurin-21.0.13"));
 }
 
 #[test]

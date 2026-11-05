@@ -20,6 +20,21 @@ pub enum WhichcraftError {
 
     #[error("Pinned mise is not downloaded")]
     PinnedMiseUnavailable,
+
+    #[error("mise install failed: {message}")]
+    MiseInstall {
+        reason: MiseInstallFailure,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MiseInstallFailure {
+    Windows,
+    Checksum,
+    Network,
+    Other,
 }
 
 // Tauri commands must return serializable errors

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 import type { WriteCoordinatorFacade } from "../../coordination/createWriteCoordinator";
 import type { ToolsApi } from "../tools/api";
 import type { CatalogTool, ManagedInstallation } from "./types";
@@ -9,28 +9,61 @@ export type CatalogRead<T> =
   | { status: "unavailable" }
   | { status: "error"; message: string };
 
+interface State {
+  registry: CatalogRead<CatalogTool[]>;
+  inventory: CatalogRead<ManagedInstallation[]>;
+  registryRevision: number;
+  inventoryRevision: number;
+}
+
+type Message =
+  | { type: "reloadRegistry" }
+  | { type: "reloadInventory" }
+  | { type: "registryRead"; result: CatalogRead<CatalogTool[]> }
+  | { type: "inventoryRead"; result: CatalogRead<ManagedInstallation[]> };
+
+function reduce(state: State, msg: Message): State {
+  switch (msg.type) {
+    case "reloadRegistry":
+      return { ...state, registryRevision: state.registryRevision + 1 };
+    case "reloadInventory":
+      return { ...state, inventoryRevision: state.inventoryRevision + 1 };
+    case "registryRead":
+      return { ...state, registry: msg.result };
+    case "inventoryRead":
+      return { ...state, inventory: msg.result };
+  }
+}
+
 export function useCatalog(tools: ToolsApi, coordination: WriteCoordinatorFacade, open: boolean) {
-  const [registry, setRegistry] = useState<CatalogRead<CatalogTool[]>>({ status: "loading" });
-  const [inventory, setInventory] = useState<CatalogRead<ManagedInstallation[]>>({
-    status: "loading",
-  });
-  const [registryRevision, setRegistryRevision] = useState(0);
-  const [inventoryRevision, setInventoryRevision] = useState(0);
-  const reloadRegistry = useCallback(() => setRegistryRevision((revision) => revision + 1), []);
-  const reloadInventory = useCallback(() => setInventoryRevision((revision) => revision + 1), []);
+  const [{ registry, inventory, registryRevision, inventoryRevision }, dispatch] = useReducer(
+    reduce,
+    {
+      registry: { status: "loading" },
+      inventory: { status: "loading" },
+      registryRevision: 0,
+      inventoryRevision: 0,
+    },
+  );
+  const reloadRegistry = useCallback(() => dispatch({ type: "reloadRegistry" }), []);
+  const reloadInventory = useCallback(() => dispatch({ type: "reloadInventory" }), []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reload replaces the read after retry or engine download.
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setRegistry({ status: "loading" });
+    dispatch({ type: "registryRead", result: { status: "loading" } });
     void tools.listCatalog().then(
       (rows) => {
         if (current)
-          setRegistry(rows ? { status: "ready", value: rows } : { status: "unavailable" });
+          dispatch({
+            type: "registryRead",
+            result: rows ? { status: "ready", value: rows } : { status: "unavailable" },
+          });
       },
       (error) => {
-        if (current) setRegistry({ status: "error", message: String(error) });
+        if (current)
+          dispatch({ type: "registryRead", result: { status: "error", message: String(error) } });
       },
     );
     return () => {
@@ -44,10 +77,14 @@ export function useCatalog(tools: ToolsApi, coordination: WriteCoordinatorFacade
     void tools.otherTools().then(
       (rows) => {
         if (current)
-          setInventory(rows ? { status: "ready", value: rows } : { status: "unavailable" });
+          dispatch({
+            type: "inventoryRead",
+            result: rows ? { status: "ready", value: rows } : { status: "unavailable" },
+          });
       },
       (error) => {
-        if (current) setInventory({ status: "error", message: String(error) });
+        if (current)
+          dispatch({ type: "inventoryRead", result: { status: "error", message: String(error) } });
       },
     );
     return () => {

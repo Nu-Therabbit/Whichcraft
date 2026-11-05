@@ -46,11 +46,19 @@ impl ManagedToolRef {
             .map(|entry| entry.0)
     }
 
-    pub fn integrated_directory(&self) -> Option<&'static str> {
+    pub fn install_directory(&self) -> Option<&str> {
         INTEGRATED
             .iter()
             .find(|entry| entry.1 == self.backend)
             .map(|entry| entry.3)
+            .or_else(|| {
+                self.backend.strip_prefix("core:").filter(|name| {
+                    !name.is_empty()
+                        && name
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                })
+            })
     }
 
     pub fn token<'a>(&self, version: &'a str) -> Cow<'a, str> {
@@ -62,13 +70,15 @@ impl ManagedToolRef {
 
     pub fn accepts_release(&self, token: &str) -> bool {
         let safe = !token.is_empty()
+            && token.bytes().any(|byte| byte.is_ascii_alphanumeric())
             && token
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_' | b'+'));
         safe && match (self.backend.as_str(), self.distribution.as_deref()) {
             ("java", Some(distribution)) => token
                 .strip_prefix(distribution)
-                .is_some_and(|suffix| suffix.starts_with('-')),
+                .and_then(|suffix| suffix.strip_prefix('-'))
+                .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit())),
             ("python", Some("cpython")) => token.starts_with(|c: char| c.is_ascii_digit()),
             ("python", Some("pypy")) => token.starts_with("pypy"),
             ("java" | "python", _) => false,

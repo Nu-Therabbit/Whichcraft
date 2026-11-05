@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::error::WhichcraftError;
+use crate::error::{MiseInstallFailure, WhichcraftError};
 use crate::whichcraft::domain::catalog::{
     generic_inventory_ref, ManagedInstallation, RegistryEntry,
 };
@@ -202,10 +202,15 @@ impl<R: MiseRunner> MiseToolManager<R> {
             self.ensure_flutter_plugin()?;
         }
         let spec = format!("{}@{token}", tool.backend);
-        if let Err(err) = self.run_ok(&["install", &spec]) {
+        let output = self.runner.run(&["install", &spec])?;
+        if !output.success {
             // Leave nothing half-installed in the store for the inventory to pick up (I-8).
             let _ = self.runner.run(&["uninstall", &spec]);
-            return Err(err);
+            let message = String::from_utf8_lossy(&output.stderr).into_owned();
+            return Err(WhichcraftError::MiseInstall {
+                reason: install_failure(&message),
+                message,
+            });
         }
         self.install_path(tool, version)
     }
@@ -251,6 +256,48 @@ impl<R: MiseRunner> MiseToolManager<R> {
         let url = format!("{FLUTTER_PLUGIN_URL}#{}", pins::VFOX_FLUTTER_PLUGIN_SHA);
         self.run_ok(&["plugins", "install", FLUTTER_PLUGIN_NAME, &url])?;
         Ok(())
+    }
+}
+
+fn install_failure(stderr: &str) -> MiseInstallFailure {
+    let message = stderr.to_ascii_lowercase();
+    if [
+        "unsupported env:",
+        "no windows",
+        "no asset",
+        "asset not found",
+    ]
+    .iter()
+    .any(|signal| message.contains(signal))
+    {
+        MiseInstallFailure::Windows
+    } else if [
+        "checksum mismatch",
+        "checksum did not match",
+        "missing checksum",
+        "checksum is missing",
+        "no checksum",
+        "sha256 mismatch",
+        "digest mismatch",
+    ]
+    .iter()
+    .any(|signal| message.contains(signal))
+    {
+        MiseInstallFailure::Checksum
+    } else if [
+        "error sending request",
+        "connection refused",
+        "connect error",
+        "timed out",
+        "dns error",
+        "network unreachable",
+    ]
+    .iter()
+    .any(|signal| message.contains(signal))
+    {
+        MiseInstallFailure::Network
+    } else {
+        MiseInstallFailure::Other
     }
 }
 
@@ -710,12 +757,39 @@ mod tests {
             )
             .unwrap_err();
         assert!(err.to_string().contains("network unreachable"));
+        assert!(matches!(
+            err,
+            WhichcraftError::MiseInstall {
+                reason: MiseInstallFailure::Network,
+                ..
+            }
+        ));
         assert_eq!(
             *mgr.runner.calls.lock().unwrap(),
             vec![
                 "install node@22.23.4".to_string(),
                 "uninstall node@22.23.4".to_string()
             ]
+        );
+    }
+
+    #[test]
+    fn pinned_mise_diagnostics_distinguish_asset_checksum_and_network_failures() {
+        assert_eq!(
+            install_failure("unsupported env: windows/amd64"),
+            MiseInstallFailure::Windows
+        );
+        assert_eq!(
+            install_failure("checksum mismatch for release asset"),
+            MiseInstallFailure::Checksum
+        );
+        assert_eq!(
+            install_failure("fetching checksum file: error sending request"),
+            MiseInstallFailure::Network
+        );
+        assert_eq!(
+            install_failure("failed to write the download state file"),
+            MiseInstallFailure::Other
         );
     }
 
@@ -843,7 +917,7 @@ mod tests {
 
     #[test]
     fn java_remote_versions_are_temurin_only() {
-        let remote = r#"[{"version":"graalvm-community-25.0.3"},{"version":"temurin-21.0.12+101.0.LTS"},{"version":"zulu-21.0.1"}]"#;
+        let remote = r#"[{"version":"graalvm-community-25.0.3"},{"version":"temurin-21.0.12+101.0.LTS"},{"version":"temurin-jre-21.0.12"},{"version":"zulu-javafx-21.0.1"},{"version":"zulu-21.0.1"}]"#;
         let mgr = MiseToolManager::with_runner(
             FakeRunner::default().reply("ls-remote --json java", remote),
         );
@@ -853,6 +927,12 @@ mod tests {
         assert_eq!(versions.len(), 1);
         assert_eq!(versions[0].version, "21.0.12+101.0.LTS");
         assert_eq!(versions[0].download_bytes, None);
+        let zulu = ManagedToolRef {
+            backend: "java".into(),
+            distribution: Some("zulu".into()),
+        };
+        assert_eq!(mgr.list_remote(&zulu).unwrap()[0].version, "zulu-21.0.1");
+        assert!(mgr.install(&zulu, "zulu-javafx-21.0.1").is_err());
     }
 
     #[test]
