@@ -26,6 +26,7 @@ import type {
 
 export interface ToolsApi {
   listCatalog: () => Promise<CatalogTool[] | null>;
+  catalogLatest: () => Promise<Record<string, string>>;
   downloadCatalogEngine: () => Promise<void>;
   catalogVersions: (short: string, distribution: string | null) => Promise<CatalogVersion[]>;
   catalogSize: (short: string, distribution: string | null, version: string) => Promise<{ downloadBytes: number | null; diskBytes: number | null }>;

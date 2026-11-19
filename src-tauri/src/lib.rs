@@ -155,6 +155,7 @@ pub fn run() {
             commands::whichcraft::whichcraft_plan_path_cleanup,
             commands::whichcraft::whichcraft_list_remote_versions,
             commands::whichcraft::whichcraft_catalog,
+            commands::whichcraft::whichcraft_catalog_latest,
             commands::whichcraft::whichcraft_download_catalog_engine,
             commands::whichcraft::whichcraft_catalog_versions,
             commands::whichcraft::whichcraft_catalog_size,

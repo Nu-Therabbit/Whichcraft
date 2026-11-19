@@ -1,6 +1,7 @@
 //! Tauri commands: each one parses its input, calls one use case on the app the composition root
 //! builds, and returns the result. No decisions are made here (ADR-0005).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::WhichcraftError;
@@ -38,6 +39,11 @@ async fn off_main<T: Send + 'static>(
 #[tauri::command]
 pub async fn whichcraft_catalog() -> Result<Option<Vec<CatalogTool>>, WhichcraftError> {
     off_main(|| windows_app().catalog()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_catalog_latest() -> Result<HashMap<String, String>, WhichcraftError> {
+    off_main(|| windows_app().catalog_latest()).await
 }
 
 #[tauri::command]

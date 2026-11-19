@@ -76,21 +76,7 @@ impl MiseRunner for ProcessMiseRunner {
             RunnerMode::Maintenance => maintenance_mise()?,
         };
         std::fs::create_dir_all(&self.store)?;
-        let mut cmd = background_command(&exe);
-        cmd.current_dir(&self.store);
-        for (name, _) in std::env::vars_os() {
-            if name
-                .to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("MISE_")
-            {
-                cmd.env_remove(name);
-            }
-        }
-        for (k, v) in mise_env(&self.store) {
-            cmd.env(k, v);
-        }
-        let output = cmd
+        let output = isolated_command(&exe, &self.store, std::env::vars_os().map(|(name, _)| name))
             .args(args)
             .output()
             .map_err(|e| WhichcraftError::InvalidInput(format!("mise spawn failed: {e}")))?;
@@ -100,6 +86,30 @@ impl MiseRunner for ProcessMiseRunner {
             stderr: output.stderr,
         })
     }
+}
+
+/// A mise command that starts inside the store, drops every inherited `MISE_*` variable and then
+/// applies `mise_env`, so nothing outside the store configures it.
+fn isolated_command(
+    exe: &Path,
+    store: &Path,
+    inherited: impl Iterator<Item = std::ffi::OsString>,
+) -> std::process::Command {
+    let mut cmd = background_command(exe);
+    cmd.current_dir(store);
+    for name in inherited {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("MISE_")
+        {
+            cmd.env_remove(name);
+        }
+    }
+    for (k, v) in mise_env(store) {
+        cmd.env(k, v);
+    }
+    cmd
 }
 
 pub fn mise_env(store: &Path) -> Vec<(String, String)> {
@@ -151,6 +161,10 @@ pub struct MiseToolManager<R: MiseRunner> {
 pub struct MiseToolManagers;
 
 impl crate::whichcraft::ports::tool_manager::ToolManagers for MiseToolManagers {
+    fn registry_latest(&self) -> Result<std::collections::HashMap<String, String>, WhichcraftError> {
+        super::version_index::fetch_latest()
+    }
+
     fn for_store(&self, install_store: &Path) -> Box<dyn ToolManager> {
         Box::new(MiseToolManager::with_runner(ProcessMiseRunner::for_store(
             install_store,
@@ -979,6 +993,86 @@ mod tests {
         assert!(mgr
             .install_path(&ManagedToolRef::integrated(ToolKind::Node).unwrap(), "22.1")
             .is_err());
+    }
+
+    #[test]
+    fn inventory_skips_entries_mise_reports_as_not_installed() {
+        let ls = r#"{"core:bun":[{"version":"1.4.3","installed":true,"install_path":"C:/s/_mise/data/installs/bun/1.4.3"},{"version":"1.4.4","installed":false,"install_path":"C:/s/_mise/data/installs/bun/1.4.4"}],"node":[{"version":"22.1.0","installed":true,"install_path":"C:/n"}]}"#;
+        let mgr = MiseToolManager::with_runner(FakeRunner::default().reply("ls --json", ls));
+        let rows = mgr.inventory(Path::new("C:/s")).unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].version, "1.4.3");
+        assert_eq!(rows[0].tool_ref.backend, "core:bun");
+    }
+
+    #[test]
+    fn the_registry_is_read_with_the_hide_aliased_flag_and_nothing_else() {
+        let mgr = MiseToolManager::with_runner(FakeRunner::default().reply(
+            "registry --json --hide-aliased",
+            r#"[{"short":"bun","backends":["core:bun"]}]"#,
+        ));
+        assert_eq!(mgr.registry().unwrap()[0].short, "bun");
+        assert_eq!(
+            *mgr.runner.calls.lock().unwrap(),
+            ["registry --json --hide-aliased"]
+        );
+    }
+
+    #[test]
+    fn mise_starts_in_the_store_and_only_the_store_configures_it() {
+        let store = PathBuf::from("C:\\Stores\\Tools\\_mise");
+        let inherited = [
+            "MISE_SYSTEM_CONFIG_FILE",
+            "mise_backends_node",
+            "MISE_NODE_VERSION",
+            "PATH",
+        ]
+        .map(std::ffi::OsString::from);
+        let cmd = isolated_command(Path::new("mise.exe"), &store, inherited.into_iter());
+
+        // A mise.toml in the app's working directory or above the store is never reached.
+        assert_eq!(cmd.get_current_dir(), Some(store.as_path()));
+        let envs: HashMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            envs["MISE_CEILING_PATHS"].as_deref(),
+            Some(store.to_str().unwrap())
+        );
+        // The system config points at a file that is never created, so an inherited one is replaced.
+        let system = envs["MISE_SYSTEM_CONFIG_FILE"].clone().expect("set");
+        assert_eq!(
+            PathBuf::from(&system),
+            store.join("config").join("system.toml")
+        );
+        // Other inherited MISE_* variables are removed, whatever their case; non-mise ones stay.
+        assert_eq!(envs["mise_backends_node"], None);
+        assert_eq!(envs["MISE_NODE_VERSION"], None);
+        assert!(!envs.contains_key("PATH"));
+        // Every directory mise writes to lives in the store.
+        for key in ["MISE_DATA_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_CONFIG_DIR"] {
+            assert!(PathBuf::from(envs[key].as_deref().unwrap()).starts_with(&store));
+        }
+    }
+
+    #[test]
+    fn a_distribution_token_is_passed_to_mise_unchanged() {
+        let zulu = ManagedToolRef {
+            backend: "java".into(),
+            distribution: Some("zulu".into()),
+        };
+        let mgr = MiseToolManager::with_runner(FakeRunner::default());
+        let _ = mgr.install(&zulu, "zulu-21.0.5");
+        assert_eq!(
+            mgr.runner.calls.lock().unwrap().first().map(String::as_str),
+            Some("install java@zulu-21.0.5")
+        );
     }
 
     #[test]

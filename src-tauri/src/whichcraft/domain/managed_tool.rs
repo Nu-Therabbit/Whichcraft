@@ -108,3 +108,17 @@ pub fn pypy_release(output: &str) -> Option<String> {
     let release = build.split_whitespace().next()?;
     Some(format!("pypy{major}.{minor}-{release}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pypy_release_reads_the_mise_token_from_version_output() {
+        let output = "Python 3.10.14 (3a8ddb0f0a5b, Jun 12 2024, 12:00:00)\n[PyPy 7.3.17 with MSC v.1929 64 bit (AMD64)]";
+        assert_eq!(pypy_release(output).as_deref(), Some("pypy3.10-7.3.17"));
+        assert_eq!(pypy_release("Python 3.13.2"), None);
+        assert_eq!(pypy_release("[PyPy 7.3.17]"), None);
+        assert_eq!(pypy_release(""), None);
+    }
+}

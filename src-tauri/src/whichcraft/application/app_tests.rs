@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::app::App;
+use crate::whichcraft::ports::machine::Machine;
 use crate::env_store::{EnvBackend, MemBackend};
 use crate::whichcraft::domain::catalog::{
     CatalogInstallRequest, CatalogInstallResult, RegistryEntry,
@@ -556,4 +557,228 @@ fn the_sdk_inventory_reports_nothing_when_nothing_is_there() {
     assert!(!python.launcher_installed && python.store_stub.is_none());
     assert!(w.app.msvc_inventory().instances.is_empty());
     assert_eq!(w.app.android_inventory().unwrap().sdk_root, None);
+}
+
+#[test]
+fn a_legacy_python_pin_counts_only_with_root_evidence_in_review_and_repoint() {
+    let w = world(r"C:\u", true);
+    let python = |vendor: &str, root: &str| ToolInstallation {
+        tool: ToolKind::Python,
+        vendor: vendor.into(),
+        version: "3.12.15".into(),
+        root: root.into(),
+        managed: false,
+    };
+    let cp = python("CPython", r"C:\nodes\cp");
+    let py = python("PyPy", r"C:\nodes\py");
+    w.machine.add_install(cp.clone());
+    w.machine.add_install(py.clone());
+    let pin = |root: Option<&str>| ProfileToolPin {
+        tool: ToolKind::Python,
+        vendor: "Python".into(),
+        version: "3.12.15".into(),
+        preferred_root: root.map(PathBuf::from),
+    };
+    let profile = |name: &str, root: Option<&str>| ToolProfile {
+        id: name.into(),
+        name: name.into(),
+        tools: vec![pin(root)],
+    };
+    w.app
+        .save_profiles(&[
+            profile("on-cpython", Some(r"C:\nodes\cp")),
+            profile("on-pypy", Some(r"C:\nodes\py")),
+            profile("root-gone", Some(r"C:\nodes\gone")),
+            profile("no-root", None),
+        ])
+        .unwrap();
+
+    // The Uninstall review counts the evidenced pin and lists the others as "may refer".
+    let plan = w.app.plan_uninstall(ToolKind::Python, &cp.root).unwrap();
+    assert_eq!(plan.affected_profiles, ["on-cpython"]);
+    assert_eq!(plan.possibly_affected_profiles, ["root-gone", "no-root"]);
+    let plan = w.app.plan_uninstall(ToolKind::Python, &py.root).unwrap();
+    assert_eq!(plan.affected_profiles, ["on-pypy"]);
+
+    // An update moves only the evidenced pin, and writes the target's implementation as vendor.
+    let updated = python("CPython", r"C:\nodes\cp2");
+    assert_eq!(w.app.repoint_profiles(&cp, &updated).unwrap(), ["on-cpython"]);
+    let saved = w.app.profiles().unwrap();
+    assert_eq!(saved[0].tools[0].vendor, "CPython");
+    assert_eq!(
+        saved[0].tools[0].preferred_root.as_deref(),
+        Some(Path::new(r"C:\nodes\cp2"))
+    );
+    assert_eq!(saved[1].tools[0].vendor, "Python");
+    assert_eq!(saved[2].tools[0].preferred_root.as_deref(), Some(Path::new(r"C:\nodes\gone")));
+    assert_eq!(saved[3].tools[0].preferred_root, None);
+}
+
+fn bun_item(store: &str, version: &str) -> crate::whichcraft::domain::catalog::ManagedInstallation {
+    crate::whichcraft::domain::catalog::ManagedInstallation {
+        tool_ref: crate::whichcraft::domain::catalog::generic_inventory_ref("bun").unwrap(),
+        version: version.into(),
+        root: PathBuf::from(store).join(format!(r"_mise\data\installs\bun\{version}")),
+        store: store.into(),
+    }
+}
+
+#[test]
+fn a_leftover_folder_that_mise_does_not_list_is_neither_shown_nor_removable() {
+    let w = world(r"C:\u", true);
+    // A failed or interrupted install left a folder; mise reports nothing for it.
+    let leftover = bun_item(STORE, "1.4.9");
+    w.machine.add_directory(leftover.root.clone());
+    assert!(w.app.other_tools().unwrap().unwrap().is_empty());
+    assert!(matches!(
+        w.app.uninstall_catalog(&leftover).unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+    assert!(w.app.store.uninstall_records().unwrap().is_empty());
+    assert!(w.machine.is_dir(&leftover.root));
+}
+
+#[test]
+fn a_root_deleted_between_listing_and_apply_is_refused_without_a_record() {
+    let w = world(r"C:\u", true);
+    let item = bun_item(STORE, "1.4.4");
+    w.machine.add_directory(item.root.clone());
+    w.tools.generic_installed.lock().unwrap().push(item.clone());
+    assert_eq!(w.app.other_tools().unwrap().unwrap(), [item.clone()]);
+    w.machine.remove_tree(&item.root);
+    assert!(matches!(
+        w.app.uninstall_catalog(&item).unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+    assert!(w.app.store.uninstall_records().unwrap().is_empty());
+}
+
+#[test]
+fn a_junction_at_the_leaf_or_any_parent_hides_and_blocks_the_installation() {
+    let installs = format!(r"{STORE}\_mise\data\installs");
+    let junctions = [
+        format!(r"{installs}\bun\1.4.4"), // the install root itself
+        format!(r"{installs}\bun"),       // the tool directory
+        installs.clone(),                 // the installs directory
+    ];
+    for junction in junctions {
+        let w = world(r"C:\u", true);
+        let item = bun_item(STORE, "1.4.4");
+        w.machine.add_directory(item.root.clone());
+        w.tools.generic_installed.lock().unwrap().push(item.clone());
+        w.machine.add_reparse_point(PathBuf::from(&junction));
+        assert!(
+            w.app.other_tools().unwrap().unwrap().is_empty(),
+            "listed through a junction at {junction}"
+        );
+        assert!(
+            matches!(
+                w.app.uninstall_catalog(&item).unwrap(),
+                UninstallOutcome::Blocked { .. }
+            ),
+            "removable through a junction at {junction}"
+        );
+        assert!(w.app.store.uninstall_records().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn the_same_version_in_two_stores_is_removed_only_from_the_store_named() {
+    let w = world(r"C:\u", true);
+    let earlier = r"C:\old-store";
+    // Switching stores keeps the one left behind listed.
+    let mut settings = w.app.settings().unwrap();
+    settings.install_store = PathBuf::from(earlier);
+    w.app.save_settings(settings).unwrap();
+    let mut settings = w.app.settings().unwrap();
+    settings.install_store = PathBuf::from(STORE);
+    w.app.save_settings(settings).unwrap();
+    let current = bun_item(STORE, "1.4.4");
+    let old = bun_item(earlier, "1.4.4");
+    for item in [&current, &old] {
+        w.machine.add_directory(item.root.clone());
+        w.tools.generic_installed.lock().unwrap().push(item.clone());
+    }
+    assert_eq!(w.app.other_tools().unwrap().unwrap().len(), 2);
+    assert_eq!(
+        w.app.uninstall_catalog(&old).unwrap(),
+        UninstallOutcome::Removed
+    );
+    assert_eq!(w.app.other_tools().unwrap().unwrap(), [current.clone()]);
+    assert!(w.machine.is_dir(&current.root));
+    assert!(!w.machine.is_dir(&old.root));
+}
+
+#[test]
+fn an_interrupted_removal_is_reported_and_leaves_the_folder_alone() {
+    let w = world(r"C:\u", true);
+    let item = bun_item(STORE, "1.4.4");
+    w.machine.add_directory(item.root.clone());
+    w.tools.generic_installed.lock().unwrap().push(item.clone());
+    *w.tools.keep_on_uninstall.lock().unwrap() = true;
+    assert_eq!(
+        w.app.uninstall_catalog(&item).unwrap(),
+        UninstallOutcome::Incomplete {
+            remaining: item.root.clone()
+        }
+    );
+    assert!(w.machine.is_dir(&item.root));
+    let records = w.app.store.uninstall_records().unwrap();
+    assert_eq!(records.len(), 1);
+}
+
+#[test]
+fn offline_removal_is_refused_when_no_verified_mise_matches() {
+    let w = world(r"C:\u", true);
+    let item = bun_item(STORE, "1.4.4");
+    w.machine.add_directory(item.root.clone());
+    w.tools.generic_installed.lock().unwrap().push(item.clone());
+    // With a pinned or matching older mise the target is listed and removable (other tests).
+    *w.tools.inventory_unavailable.lock().unwrap() = true;
+    assert_eq!(w.app.other_tools().unwrap(), None);
+    let outcome = w.app.uninstall_catalog(&item).unwrap();
+    assert!(
+        matches!(&outcome, UninstallOutcome::Blocked { reason } if reason.contains("Download the pinned mise")),
+        "{outcome:?}"
+    );
+    assert!(w.machine.is_dir(&item.root));
+    assert!(w.app.store.uninstall_records().unwrap().is_empty());
+}
+
+#[test]
+fn a_failed_catalog_install_changes_nothing() {
+    let w = world(r"C:\u", true);
+    w.tools.registry_entries.lock().unwrap().push(RegistryEntry {
+        short: "bun".into(),
+        backends: vec!["core:bun".into()],
+        description: String::new(),
+        aliases: vec![],
+    });
+    w.tools
+        .generic_remote
+        .lock()
+        .unwrap()
+        .insert("core:bun".into(), vec!["1.4.3".into()]);
+    *w.tools.fail_install.lock().unwrap() = true;
+    let request = CatalogInstallRequest {
+        short: "bun".into(),
+        distribution: None,
+        version: "1.4.3".into(),
+        store: Path::new(STORE).into(),
+    };
+    assert!(matches!(
+        w.app.install_catalog(&request).unwrap(),
+        CatalogInstallResult::Failed {
+            reason: crate::error::MiseInstallFailure::Network,
+            ..
+        }
+    ));
+    assert!(w.app.other_tools().unwrap().unwrap().is_empty());
+    assert_eq!(user_path(&w.app), r"C:\u");
+    // A retry after the failure installs normally.
+    *w.tools.fail_install.lock().unwrap() = false;
+    assert!(matches!(
+        w.app.install_catalog(&request).unwrap(),
+        CatalogInstallResult::Installed { .. }
+    ));
 }

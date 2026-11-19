@@ -116,6 +116,7 @@ export function createDemoApi(
   return {
     getLaunchOptions: async () => options,
     listCatalog: async () => [],
+    catalogLatest: async () => ({}),
     downloadCatalogEngine: async () => {},
     catalogVersions: async () => [],
     catalogSize: async () => ({ downloadBytes: null, diskBytes: null }),

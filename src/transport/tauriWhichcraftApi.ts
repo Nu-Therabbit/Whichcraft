@@ -68,6 +68,7 @@ export const tauriWhichcraftApi: WhichcraftApi = {
   undoLastWhichcraftApply: () => invoke("whichcraft_undo_last_apply"),
   listRemoteVersions: (tool) => invoke("whichcraft_list_remote_versions", { tool }),
   listCatalog: () => invoke("whichcraft_catalog"),
+  catalogLatest: () => invoke("whichcraft_catalog_latest"),
   downloadCatalogEngine: () => invoke("whichcraft_download_catalog_engine"),
   catalogVersions: (short, distribution) => invoke("whichcraft_catalog_versions", { short, distribution }),
   catalogSize: (short, distribution, version) => invoke("whichcraft_catalog_size", { short, distribution, version }),

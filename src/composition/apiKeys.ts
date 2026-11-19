@@ -36,6 +36,7 @@ void _assertEnvironmentApiKeys;
 
 export const TOOLS_API_KEYS = [
   "listCatalog",
+  "catalogLatest",
   "downloadCatalogEngine",
   "catalogVersions",
   "catalogSize",

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::error::WhichcraftError;
 use crate::whichcraft::domain::catalog::{ManagedInstallation, RegistryEntry};
 use crate::whichcraft::domain::managed_tool::ManagedToolRef;
@@ -33,6 +35,7 @@ pub trait ToolManager: Send + Sync {
 
 /// The installer for one install store; which store depends on the settings at the time.
 pub trait ToolManagers: Send + Sync {
+    fn registry_latest(&self) -> Result<HashMap<String, String>, WhichcraftError>;
     fn for_store(&self, install_store: &std::path::Path) -> Box<dyn ToolManager>;
     fn for_present(&self, install_store: &std::path::Path) -> Box<dyn ToolManager>;
     fn for_maintenance(&self, install_store: &std::path::Path) -> Box<dyn ToolManager>;

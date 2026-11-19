@@ -22,6 +22,12 @@ pub struct FakeTools {
     pub registry_entries: Mutex<Vec<RegistryEntry>>,
     pub generic_remote: Mutex<HashMap<String, Vec<String>>>,
     pub generic_installed: Mutex<Vec<ManagedInstallation>>,
+    /// Uninstalls report success but leave the folder behind, like an interrupted removal.
+    pub keep_on_uninstall: Mutex<bool>,
+    /// Installs fail before anything lands on disk, like a dropped connection.
+    pub fail_install: Mutex<bool>,
+    /// No verified mise can list the store, like an offline machine with no matching older mise.
+    pub inventory_unavailable: Mutex<bool>,
 }
 
 impl FakeTools {
@@ -43,6 +49,10 @@ impl FakeTools {
 pub struct FakeToolManagers(pub Arc<FakeTools>);
 
 impl ToolManagers for FakeToolManagers {
+    fn registry_latest(&self) -> Result<HashMap<String, String>, WhichcraftError> {
+        Ok(HashMap::new())
+    }
+
     fn for_store(&self, install_store: &Path) -> Box<dyn ToolManager> {
         Box::new(FakeToolManager {
             tools: self.0.clone(),
@@ -79,6 +89,9 @@ impl ToolManager for FakeToolManager {
     }
 
     fn inventory(&self, store: &Path) -> Result<Vec<ManagedInstallation>, WhichcraftError> {
+        if *self.tools.inventory_unavailable.lock().unwrap() {
+            return Err(WhichcraftError::PinnedMiseUnavailable);
+        }
         Ok(self
             .tools
             .generic_installed
@@ -125,6 +138,12 @@ impl ToolManager for FakeToolManager {
     }
 
     fn install(&self, tool: &ManagedToolRef, version: &str) -> Result<PathBuf, WhichcraftError> {
+        if *self.tools.fail_install.lock().unwrap() {
+            return Err(WhichcraftError::MiseInstall {
+                reason: crate::error::MiseInstallFailure::Network,
+                message: "network unreachable".into(),
+            });
+        }
         if tool.integrated_kind().is_none() {
             let name = tool
                 .backend
@@ -178,6 +197,9 @@ impl ToolManager for FakeToolManager {
     }
 
     fn uninstall(&self, tool: &ManagedToolRef, version: &str) -> Result<(), WhichcraftError> {
+        if *self.tools.keep_on_uninstall.lock().unwrap() {
+            return Ok(());
+        }
         self.tools.generic_installed.lock().unwrap().retain(|item| {
             if item.tool_ref == *tool && item.version == version && item.store == self.store {
                 self.tools.machine.remove_tree(&item.root);
