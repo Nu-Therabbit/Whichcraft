@@ -16,7 +16,7 @@ Version 0.1.0 has not been released yet, so there is no installer to download. B
 
 - **Finds installations** in PATH, the registry, standard locations, and folders you add.
 - **Switches with a reviewed plan.** Paths are written straight into your environment with no shims, and the choice applies to the whole machine rather than one project.
-- **Installs tools from Catalog** through a pinned copy of [mise](https://mise.jdx.dev/). Add a version of an integrated tool from its sheet in Developer tools. Switch Java, Node.js, Python, Go, Flutter, and Git from those sheets. Manage additional installations such as Bun or Deno under **Developer tools → Other tools**.
+- **Browses and installs tools from Catalog** through a pinned copy of [mise](https://mise.jdx.dev/). Start with **Installable**, or switch to **Installed** or **All tools**, and narrow results by backend, ecosystem, or type. Install Java, Node.js, Python, Go, Flutter, Bun, Deno, .NET SDK, and Zig. Switch integrated tools and Git in **Developer tools**, and manage additional installations under **Other tools**. See the [Catalog guide](docs/catalog.md) for version sources and supported workflows.
 - **Saves tool profiles,** named sets of versions you can apply in one step.
 - **Edits environment variables** with staged changes, snapshots, and a command line for scripts.
 - **Explains Git configuration** in **Git & SSH** for a selected repository, including commit identity, source precedence, and conditional includes. Preview supported edits and their repository impact before Apply, with Undo for the latest configuration change.
@@ -63,6 +63,7 @@ Uninstalling removes the app, its shortcuts, and its PATH entry. Tools installed
 |---|---|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development flow, tests, and translations |
 | [DESIGN.md](DESIGN.md) | Architecture, security model, and data formats |
+| [docs/catalog.md](docs/catalog.md) | Catalog filters, release sources, and managed installations |
 | [docs/configuration.md](docs/configuration.md) | Git/SSH inspection, supported edits, previews, and Undo |
 | [design-system/whichcraft/MASTER.md](design-system/whichcraft/MASTER.md) | Interface tokens and UX rules |
 | [CONTEXT.md](CONTEXT.md) | Domain vocabulary |

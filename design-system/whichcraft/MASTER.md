@@ -17,8 +17,8 @@ Preserve CONTEXT.md's distinctions: Selection, Effective Installation, Shell Res
 | panel | #f4f4f5 | #0f0f13 | Sidebar, tool sheet and footer |
 | surface | #f4f4f5 | #17171e | Nested surface |
 | field | #ffffff | #131317 | Form controls |
-| selection | #e4e4e7 | #1e1e28 | Selected navigation, row or segment |
-| hover | #f4f4f5 | #17171e | Pointer feedback, and the row Windows uses |
+| selection | #e4e4e7 | #1e1e28 | Neutral selection surface |
+| hover | #f4f4f5 | #17171e | Neutral pointer feedback and the row Windows uses |
 | rim-subtle | #e4e4e7 | #222229 | Quiet structural edges |
 | rim | #d4d4d8 | #2c2c35 | Stronger edges and scrollbars |
 | fg | #18181b | #f4f4f5 | Primary text |
@@ -49,6 +49,11 @@ Use hue with a written state, not as its only indicator.
 ## Interaction
 
 One primary action in each workflow. Keyboard focus has a 2px accent outline. A skip link reaches the workspace. Page changes focus the new title.
+
+- Tabs, segmented controls, and release choices use an 8% accent tint over the panel with a 1px accent border at 40% opacity when selected. The selected state persists when the pointer leaves.
+- The current sidebar page and selected Environment variable use the same tint with a 3px accent bar instead of a border. The variable bar is 45% opaque. Both bars move to the selected row in 220ms and snap into place in reduced-motion mode. Hover in these two lists uses a neutral background, and keyboard focus retains its outline.
+- General controls and native select options use the shared tint and a soft outline on hover. Primary, warning, and destructive actions use their own tone. Supported WebView2 runtimes style the native select picker, including the selected check mark. Escape closes an open picker before dismissing its dialog.
+- Developer tools places **Open terminal**, **Rescan**, and **Install tool** next to the search box. Catalog has a separate workspace for scope, backend, ecosystem and type filters. **Install another version** stays in the tool sheet.
 
 A tool opens in a sheet over the workspace, with the sidebar still usable so another tool opens directly from it. Opening focuses the sheet's title, Escape closes it unless a dialog is above it, and closing restores focus to what opened it. Install, plan review, uninstall and deleting a profile are dialogs. Every dialog keeps its primary action on the left, with Cancel beside it; an action that throws work away sits apart on the right. Every tool card has the same height and the same two lines. The first shows what Windows uses; with neither on PATH it shows the Selection or else the newest usable version. The second, on a quieter band, shows the Selection with Use when it differs, and otherwise a count of the other versions that opens the sheet. A card with nothing to list has one body with its action. Each row of the Other SDKs listing keeps to one line, and what a narrow window cuts stays readable in its tooltip. Use on a card stays on the page: the review opens above it, and the result, with Undo, appears above the cards. After an Apply, the notice states what the readback found, and only claims new processes get a version when the Effective Installation is that version. PATH cleanup stays in the Environment workspace.
 

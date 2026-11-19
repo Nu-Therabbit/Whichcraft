@@ -13,6 +13,7 @@ src/                    React frontend (TypeScript)
   features/
     shell/              The desktop shell: sidebar, tool cards, tool sheet, plan review
     tools/              Tool inventory, plans, and effects
+    catalog/            Pinned registry browsing, release selection, and Other tools inventory
     environment/        Environment workspace state
     configuration/      Shared Git/SSH state, typed intents, inspection, review, and Undo
   hooks/
@@ -26,8 +27,8 @@ src/                    React frontend (TypeScript)
     lint.ts             %VAR% reference lint; Windows built-in allowlist
     secrets.ts          Name-based + value-pattern secret detection (35+ formats)
   components/
-    AppHeader/          Top bar: refresh, staged-change count, apply/discard, menu
-    Sidebar/            Variable list, search, keyboard nav (ARIA listbox); M/A/D markers
+    AppHeader/          Legacy Environment header: refresh, staged changes, and menu
+    Sidebar/            Variable list, search, scope filters and keyboard navigation; M/A/D markers
     DetailPanel/        Edit → stage locally; local Ctrl+Z undo before staging
     PathEditor/         Drag-and-drop path list + per-entry validation + %VAR% lint
     ListEditor/         Generic sortable list editor (semicolon or comma separator)
@@ -35,8 +36,8 @@ src/                    React frontend (TypeScript)
     StagedModal/        Apply confirmation: Delta/Full diff view for semicolon-separated values
     NewVarModal/        New variable creation dialog
     DiffPanel/          Unified diff view (external-change detection)
-    SnapshotPanel/      Snapshot list (rendered in right sidebar)
-    ImportExportPanel/  Import/Export wizard (rendered in modal)
+    SnapshotPanel/      Snapshot list in Environment
+    ImportExportPanel/  Import/Export workflow in Environment
     LicensesPanel/      Envarly MIT license + third-party OSS listing (rendered in modal, loaded on demand)
     ui/                 Atomic components: Button, TextInput, Textarea, Badge, Modal, …
 
@@ -72,7 +73,7 @@ Environment edits are **staged locally** via `useStaged` before any registry wri
 2. Import → click "Stage N variables" → `stageImport()`, no IPC
 3. Snapshot → click "Stage restore" → `stageSnapshot()`, no IPC
 4. Sidebar shows **M** (modified) / **A** (added) / **D** (to-be-deleted) markers on staged items
-5. User clicks **Apply N staged changes** (header) → unified diff modal → click **Apply to registry** → batch `api.setEnvVar`/`api.deleteEnvVar` + `WM_SETTINGCHANGE` broadcast → `clearStaged()`
+5. User opens the staged-change review → confirms the diff → `api.applyEnvChanges` submits the batch and broadcasts `WM_SETTINGCHANGE` → applied changes leave the staging area
 
 `effectiveVars` (from `useStaged`) merges registry vars with staged changes; Sidebar and DetailPanel always display this merged view. Staged-deleted vars remain visible with a D marker so they can be unstaged.
 
@@ -89,6 +90,10 @@ Pre-op and post-op values are both pushed as checkpoints when a structural chang
 
 ## Security model
 
+### Catalog sources
+
+The pinned mise registry supplies the tool list and backend identifiers. Whichcraft separately qualifies Windows installation backends and maintains its ecosystem and type labels. A bounded, best-effort request to the public mise-versions index supplies display-only version summaries for the Catalog table. Installation still resolves the selected release through pinned mise and the chosen backend and distribution. See the [Catalog guide](docs/catalog.md) for browsing, eligibility, and network behavior.
+
 ### Read-only until confirmed
 
 **GUI writes require explicit confirmation.** Environment import preview is parsed into a structure staged locally; the user must click "Apply N staged changes" and confirm in the diff modal before any registry write happens. Environment mutations go through the `commands::set_env_var` / `commands::delete_env_var` / `commands::apply_env_changes` handlers — the latter is what "Apply N staged changes" actually calls. Git/SSH file changes use the separate configuration plan and Apply commands described below.
@@ -97,7 +102,7 @@ The CLI's `get`/`list`/`export` are read-only. `import`/`set`/`delete` are a sep
 
 ### Content Security Policy
 
-`tauri.conf.json` uses a strict CSP. `default-src 'self'` is intentional — Whichcraft handles environment variables which may contain secrets (API keys, tokens), so no external resource loading is allowed.
+`tauri.conf.json` uses `default-src 'self'` to restrict resource loading in the WebView. The Rust backend and pinned mise handle network requests for app releases, Catalog metadata, and tool downloads separately from the WebView.
 
 ### External links
 
