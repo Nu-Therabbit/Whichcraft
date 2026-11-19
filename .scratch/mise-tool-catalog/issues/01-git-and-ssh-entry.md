@@ -1,6 +1,6 @@
 # One Git & SSH entry with Git config and SSH tabs
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md)
 Prototype branch: `codex/mise-tools-prototype` (`9c0decc`), `page=install&nav=A`
@@ -26,3 +26,7 @@ User stories: 46–50, 52 (labels for this entry), 53–54 (for this page). The 
 Any other navigation change (ticket 02) or a change to configuration behavior (ADR-0007).
 
 ## Comments
+
+- 2026-11-20: Implementation is done (`shellNavigation.ts`, `ShellConfigurationWorkspace.tsx`, locales). Still missing shell tests for: old `page=git-config` / `page=ssh` URL redirects, shared Repository Context across tabs, and separate Git and SSH executables. Tab-scoped drafts, late responses and Configure Git are tested.
+- 2026-11-20: Added `shellNavigation.test.ts` (old URL redirects, tab default) and a shell test for the shared Repository Context with separate Git and SSH executables. Code and tests are complete and pass. Still needs a person: the 900×600 and larger-window check in light and dark, which could not run because the web dev server has no Tauri runtime.
+- 2026-11-20: Verified the shared Git & SSH entry in the native Windows Tauri app at 900×600 and 1200×760 in light and dark. Both tabs loaded their real configuration, the repository and executable/client controls fit, and Left Arrow moved from SSH to Git config with visible focus at the minimum size.

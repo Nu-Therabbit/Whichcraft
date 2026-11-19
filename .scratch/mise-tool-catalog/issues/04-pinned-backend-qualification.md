@@ -1,6 +1,6 @@
 # Qualify the pinned mise backends on Windows
 
-Status: ready-for-agent
+Status: resolved
 Type: research
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md) — Backend eligibility, Durable inventory, Distribution and version identity
 Start condition: run every probe through ticket 03's runner, or through a runner that meets the same isolation rules (working directory, `MISE_CEILING_PATHS`, `MISE_SYSTEM_CONFIG_FILE` and the `MISE_*` scrub). If neither exists yet, wait for 03.
@@ -43,3 +43,6 @@ Run every probe the way production will run it, never against the user's mise or
 - The spec is updated wherever an answer contradicts it, with a dated comment.
 
 ## Comments
+
+- 2026-11-20: `qualification.md` exists with sections for questions 1–7, and the ignored contract tests (core bun, aqua jq, zulu JDK, PyPy) are in `adapters/contract/mod.rs`. Still open: question 3 does not say whether mise creates junctions or alias links inside `installs\`, what an interrupted install leaves on disk, or whether the Installation Root rule holds. The answers also have no explicit verdict line each.
+- 2026-11-20: Question 3 is now answered with a probe of alias links and an interrupted install, and `qualification.md` ends with one verdict per question. All acceptance items are met; the Windows contract tests stay `#[ignore]`d.

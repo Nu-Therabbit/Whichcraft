@@ -1,6 +1,6 @@
 # Install another version from the tool sheet
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md)
 Blocked by: 01, 02, 06
@@ -22,3 +22,7 @@ User stories: 30–32. The spec is the source of truth.
 - Shell tests cover sheet-context success, cancel and failure, and that Use stays explicit.
 
 ## Comments
+
+- 2026-11-20: The picker dialog over the sheet, removal of `ShellInstallView` and `installOpen`, Install tool → Catalog, and the README text are done. Missing: a cancel test for the dialog, a test that Use stays a separate explicit action, and the manual 900×600 final pass over all new pages.
+- 2026-11-20: Added a cancel test and a test that Use stays explicit after an install. Code and tests are complete and pass. Still needs a person: the 900×600 and larger-window check in light and dark, which could not run because the web dev server has no Tauri runtime.
+- 2026-11-20: Verified Catalog, Versions, the Java Tool Sheet dialog, the Other tools empty state, and Git & SSH in the native Windows Tauri app at 900×600 and 1200×760 in both themes. At the minimum size the installation summary and store confirmation were reachable by scrolling the dialog. Escape returned to the same Tool Sheet and restored focus to Install another version. The automated shell tests cover successful installation, failed installation with Retry, inventory readback, and explicit Use. The native UI pass stopped before installing a release.

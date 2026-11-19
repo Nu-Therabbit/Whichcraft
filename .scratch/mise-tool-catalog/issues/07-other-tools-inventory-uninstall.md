@@ -1,6 +1,6 @@
 # Other tools inventory and exact uninstall
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md) — Durable inventory, Specific uninstall
 Blocked by: 03, 04
@@ -22,3 +22,6 @@ User stories: 34–42, 36 (inventory side). The spec is the source of truth.
 - Application tests use fakes and cover an entry with `installed: false` whose path is inside the store, a leftover folder from a failed install, and a root deleted between listing and apply. None of these is listed, and an uninstall against them is refused. The tests also cover a junction at the tool directory, at a parent directory and at the leaf, each pointing outside the store (all three are neither listed nor removable). They also cover a new store, an earlier store, two installations with the same version label, a stale target, interrupted removal, offline removal with and without a matching older mise, and unaffected neighbours. Shell tests cover the section, review, outcome and focus.
 
 ## Comments
+
+- 2026-11-20: Inventory, the Installation Root rule (`application/catalog.rs` `owned_root`), exact uninstall with revalidation and journaling, the offline fallback and the Other tools UI are implemented. Missing application tests: `installed:false` inside the store, a leftover folder from a failed install, uninstall after the root is deleted, junctions at the parent and leaf (only the tool directory is covered), two installs with the same version label, interrupted removal, and offline removal without a matching older mise. No focus assertion after uninstall.
+- 2026-11-20: Added application tests for a leftover folder, a root deleted before apply, junctions at the leaf, tool directory and installs directory, the same version in two stores, interrupted removal and offline refusal, plus a manager test that `installed: false` rows are skipped, and a focus assertion after uninstall. Hardened `generic_inventory_ref` to reject `..` segments.

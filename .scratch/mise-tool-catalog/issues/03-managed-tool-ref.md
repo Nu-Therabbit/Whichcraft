@@ -1,6 +1,6 @@
 # Key managed installs by ManagedToolRef instead of ToolKind
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md) — Managed tool identity, Distribution and version identity
 
@@ -39,3 +39,6 @@ The install, list, uninstall and store-layout paths for Managed Installations ta
 Any generic (non-integrated) tool, UI, or new Java distribution.
 
 ## Comments
+
+- 2026-11-20: Code is done (`domain/managed_tool.rs`, `mise/manager.rs`, fakes). Still missing: the isolation proof tests (default system config, inherited `MISE_SYSTEM_CONFIG_FILE`, `mise.toml` in the app working directory, inherited `MISE_BACKENDS_NODE`; only an ignored contract test covers the parent `mise.toml`), a test of the typed "pinned mise not downloaded" error, and a direct unit test that `zulu-21.0.5` passes through unchanged.
+- 2026-11-20: Added tests: runner starts in the store with only store-owned `MISE_*` values (inherited ones removed in any case), the system config path points at a file inside the store, and `zulu-21.0.5` reaches mise unchanged. The parent `mise.toml` case stays in the ignored Windows contract test. The typed error is covered through the application path (offline listing and removal).

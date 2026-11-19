@@ -67,3 +67,23 @@ Oracle and OpenJDK remain ambiguous for install-from-pin. Zulu reported `JAVA_VE
 `mise ls-remote --json python` listed `pypy3.12-8.0.1`. `mise install -- python@pypy3.12-8.0.1`, readback and exact uninstall all returned 0. `python.exe --version` reported `Python 3.12.15` on the first line and `PyPy 8.0.1` on the build line. The probe uses both to recover `pypy3.12-8.0.1`; CPython retains its Python version number. A Windows contract exercises native probe, managed inventory and saved pin readback.
 
 `ls-remote --json` reported release tokens and optional creation times with no download or installed sizes. Keep the existing provider-specific size lookups for integrated tools where supported. Additional releases display unknown sizes.
+
+## Alias links and interrupted installs
+
+Added 2026-11-20 with the same pinned `v2026.10.17`, in a temporary store that used the isolated runner environment (data, cache, state, config, missing `system.toml` and `MISE_CEILING_PATHS` all inside the store, inherited `MISE_*` removed). The store was deleted afterwards.
+
+- **Alias links.** After `install core:bun@1.4.3` and `install core:bun@1.4.4`, `installs\bun` held the two real directories plus three reparse points: `1`, `1.4` and `latest`. Each is a link that the Windows file attributes report as a reparse point. `mise ls --json` returned only the two exact versions, both `installed: true`, and listed none of the aliases. Two bookkeeping files also appear, `installs\.mise-installs.toml` and `installs\bun\.mise.backend.toml`. They are files, so they are never install roots.
+- **Interrupted install.** `install core:deno@latest` was killed 1.5 seconds in. It left `installs\deno\2.9.8`, a directory with no `bin`, and the `deno` tool directory. `mise ls --json` listed no `deno` entry at all, so the leftover has no row, and Whichcraft's inventory, which is built only from `ls --json` rows, never shows it. The other install in the store was unaffected.
+- **Installation Root rule.** It holds. A root must be an exact `installed: true` row, inside `installs`, with no reparse point from the store down to the root. The alias links fail the third test, and the partial folder fails the first.
+
+## Verdicts
+
+| Question | Verdict |
+| --- | --- |
+| 1 Core allowlist | `bun`, `deno`, `dotnet`, `zig` enabled. `elixir`, `erlang`, `ruby`, `rust`, `swift` disabled. |
+| 2 Aqua | Stays disabled: a release without a published checksum installs with a generated one, and `registry --security` cannot predict a published checksum. |
+| 3 Readback shape | `ls --json` groups exact installed rows by backend key. Alias reparse points exist and are never listed. A partial install leaves a folder with no row. The Installation Root rule holds. |
+| 4 Older mise | The `2026.9.18` binary lists and removes both the core and the Aqua install. |
+| 5 Java | Nine full-JDK prefixes install. Oracle and OpenJDK are ambiguous for install-from-pin. |
+| 6 PyPy | Installs. `python.exe --version` identifies it, so Python gets a distribution control. |
+| 7 Sizes | No enabled backend reports a size before install. |

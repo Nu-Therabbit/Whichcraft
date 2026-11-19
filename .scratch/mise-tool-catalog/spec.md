@@ -1,8 +1,10 @@
 # Developer Tool Catalog and Managed Installations
 
-Status: ready-for-agent
+Status: resolved
 Type: spec
 Date: 2026-11-05
+
+> This spec records the original implementation contract. The [current Catalog guide](../../docs/catalog.md) covers the revised filters, Latest version source, and Developer tools command placement.
 
 ## Problem Statement
 
@@ -196,3 +198,4 @@ Use the rest of the selected navigation A. Combine the Git config and SSH entry 
   - Ticket 09 now depends on 01.
   - Ticket 04 starts only with an isolated runner.
 - 2026-11-05: Windows qualification confirmed four additional core tools and nine full JDK distributions. Aqua remains disabled for new installs because the pinned engine accepted `dust@0.8.6` without a published checksum. The old pinned engine can list and remove exact core and Aqua releases. See [qualification](qualification.md).
+- 2026-11-20: Completed the final Windows UI pass in the Tauri debug app with live services at 900×600 and 1200×760 in light and dark. The four remaining tickets (01, 02, 05, and 09) are resolved. Other tools showed its empty state on the test machine. Installation and removal coverage comes from the automated suites and the Windows qualification above. Frontend unit tests passed (633), TypeScript passed, and the Windows host Rust library suite passed (355 passed, 24 ignored).

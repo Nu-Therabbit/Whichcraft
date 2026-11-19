@@ -1,6 +1,6 @@
 # Header, Settings → About and Developer tools page commands
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md)
 Prototype branch: `codex/mise-tools-prototype` (`9c0decc`), `nav=A`
@@ -26,3 +26,7 @@ User stories: 43, 44, 45, 51, 52 (labels for these places). The spec is the sour
 The Catalog sidebar entry (ticket 05) and the Git & SSH merge (ticket 01).
 
 ## Comments
+
+- 2026-11-20: Checked against the working tree. Header, Settings → About, page-header commands and Quick access are in place (`ShellAppHeaderActions.tsx`, `ShellSettingsView.tsx`, `ShellToolsPage.tsx`, `ShellSidebar.tsx`), with tests in `desktopShellHeaderParity.test.tsx` and `desktopShell.test.tsx`. The 900×600 light/dark check is manual and was not re-run.
+- 2026-11-20: Code and tests are complete and pass. Still needs a person: the 900×600 and larger-window check in light and dark, which could not run because the web dev server has no Tauri runtime.
+- 2026-11-20: Verified the header, Developer tools commands, Quick access, and Settings → About in the native Windows Tauri app at 900×600 and 1200×760 in both themes. Install tool opened Catalog, collapsing Quick access showed the open Java sheet hint, and Licenses opened from About and restored focus on Escape.

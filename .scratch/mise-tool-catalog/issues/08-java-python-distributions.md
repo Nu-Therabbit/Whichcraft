@@ -1,6 +1,6 @@
 # Java (and maybe Python) distribution picker
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Spec: [Developer Tool Catalog and Managed Installations](../spec.md) — Distribution and version identity
 Blocked by: 03, 04, 06
@@ -42,3 +42,6 @@ User stories: 14–17, 19, 25. The spec is the source of truth.
 - Tests cover distribution switching mid-load, exact token round-trip for `zulu-…` and bare versions, pin mapping (including the Oracle ambiguity), and the Java sheet listing two distributions of the same major version.
 
 ## Comments
+
+- 2026-11-20: Distribution picker, the `IMPLEMENTOR` table (`domain/profiles.rs`), `remote_for_pin`, the PyPy probe and legacy `Python` pin handling are implemented, with the four legacy-pin cases tested at domain level. Missing: those cases through the application-level Uninstall review and repoint; a Java sheet test listing two distributions of one major version; a unit test of `pypy_release` parsing. Note that `oracle` and `openjdk` are offered in the picker but are not installable from a pin (ambiguous implementor).
+- 2026-11-20: Added the legacy `Python` pin cases through the Uninstall review and repoint at application level, a `pypy_release` unit test, and a shell test with two Java distributions of one major version that never switches the Selection.
