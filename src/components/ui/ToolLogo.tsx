@@ -18,14 +18,18 @@ const TOOL_LOGO: Record<ToolKind, string> = {
   git: gitLogo,
 };
 
-/** A white tile keeps every real logo legible and its colours untouched, in both themes. */
 export function ToolLogo({ tool, tile, size }: { tool: ToolKind; tile: number; size: number }) {
+  return <ToolLogoTile src={TOOL_LOGO[tool]} tile={tile} size={size} />;
+}
+
+/** A white tile keeps every real logo legible and its colours untouched, in both themes. */
+export function ToolLogoTile({ src, tile, size }: { src: string; tile: number; size: number }) {
   return (
     <span
       className="shell-logo-tile"
       style={{ width: tile, height: tile, borderRadius: Math.round(tile / 4) }}
     >
-      <img src={TOOL_LOGO[tool]} width={size} height={size} alt="" aria-hidden="true" />
+      <img src={src} width={size} height={size} alt="" aria-hidden="true" />
     </span>
   );
 }

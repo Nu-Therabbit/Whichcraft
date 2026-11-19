@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useOnClickOutside } from "../../hooks/useOnClickOutside";
 import { cn } from "../../lib/cn";
+import { isSelectPickerOpen } from "../../lib/isSelectPickerOpen";
 
 export interface DropdownTriggerProps {
   onClick: () => void;
@@ -42,7 +43,7 @@ export function Dropdown({
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && !isSelectPickerOpen()) setOpen(false);
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);

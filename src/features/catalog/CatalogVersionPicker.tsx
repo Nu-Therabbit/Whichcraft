@@ -1,9 +1,10 @@
 import { formatBytes } from "../../components/ToolsPanel/InstallSection";
 import { StoreConfirm } from "../../components/ToolsPanel/StoreConfirm";
 import { Button } from "../../components/ui/Button";
-import { ToolLogo } from "../../components/ui/ToolLogo";
 import { useI18n } from "../../hooks/useI18n";
 import { TOOL_DISPLAY } from "../shell/overviewTools";
+import { catalogTags } from "./catalogTags";
+import { CatalogToolIcon } from "./CatalogToolIcon";
 import type { CatalogTool } from "./types";
 import { useVersionPicker, type VersionPickerEvents } from "./useVersionPicker";
 
@@ -34,6 +35,7 @@ export function CatalogVersionPicker({ tool, onView, unavailable, ...events }: P
     failure &&
     (failure.reason === "other" ? failure.message : t(`catalog.failure_${failure.reason}`));
   const title = catalogToolName(tool);
+  const tags = catalogTags(tool.short);
   const selectedRoot = chosen?.installedRoot;
   const visible = rows?.filter((row) =>
     row.version.toLowerCase().includes(filter.trim().toLowerCase()),
@@ -41,7 +43,7 @@ export function CatalogVersionPicker({ tool, onView, unavailable, ...events }: P
   return (
     <section className="space-y-4">
       <div className="flex items-center gap-3">
-        {tool.integrated && <ToolLogo tool={tool.integrated} tile={34} size={24} />}
+        <CatalogToolIcon tool={tool} />
         <div>
           <h2 className="font-semibold text-lg" translate="no">
             {title}
@@ -50,6 +52,13 @@ export function CatalogVersionPicker({ tool, onView, unavailable, ...events }: P
           <p className="text-xs text-dim" translate="no">
             {tool.toolRef?.backend ?? tool.backends.join(" · ")}
           </p>
+          {tags && (
+            <p className="text-xs text-muted">
+              {[...tags.ecosystems, ...tags.types.map((type) => t(`catalog.type_${type}`))].join(
+                " · ",
+              )}
+            </p>
+          )}
         </div>
       </div>
       {!tool.toolRef ? (
@@ -107,7 +116,7 @@ export function CatalogVersionPicker({ tool, onView, unavailable, ...events }: P
                     type="button"
                     aria-pressed={chosen?.token === row.token}
                     disabled={busy}
-                    className={`w-full min-h-12 rounded-control border p-2 text-left break-all hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent ${chosen?.token === row.token ? "border-accent bg-selection" : "border-rim-subtle"}`}
+                    className="accent-hover accent-selection [--selection-border:var(--color-rim-subtle)] w-full min-h-12 rounded-control p-2 text-left break-all transition-colors focus-visible:ring-2 focus-visible:ring-accent"
                     onClick={() => send({ type: "chooseRelease", release: row })}
                   >
                     <span className="font-mono" translate="no">

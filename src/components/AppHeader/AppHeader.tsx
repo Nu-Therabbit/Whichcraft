@@ -228,21 +228,21 @@ export function AppHeader({
             <button
               type="button"
               onClick={onImportExport}
-              className="flex w-full items-center rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               {t("header.import_export")}
             </button>
             <button
               type="button"
               onClick={onCheckCommand}
-              className="flex w-full items-center rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               {t("header.check_command")}
             </button>
             <button
               type="button"
               onClick={onTools}
-              className="flex w-full items-center rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               {t("header.tools")}
             </button>
@@ -261,7 +261,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
               {theme === "dark" ? t("header.light_mode") : t("header.dark_mode")}
@@ -269,7 +269,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={() => platform.openUrl("https://github.com/Nu-Therabbit/Whichcraft")}
-              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               <Icon name="external-link" size={14} />
               GitHub
@@ -277,7 +277,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={onLicenses}
-              className="flex w-full items-center rounded px-2 py-1.5 text-left text-sm text-muted hover:bg-hover hover:text-fg"
+              className="accent-hover flex w-full items-center rounded-control px-2 py-1.5 text-left text-sm text-muted transition-colors hover:text-fg"
             >
               {t("header.licenses")}
             </button>

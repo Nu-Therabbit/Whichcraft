@@ -274,7 +274,8 @@ export function ConfigurationWorkspace({
             {tabs.map((value) => (
               <Button
                 key={value}
-                variant={tab === value ? "secondary" : "ghost"}
+                variant="ghost"
+                className="accent-selection"
                 aria-pressed={tab === value}
                 onClick={() => dispatch({ type: "section", page, section: value })}
               >
@@ -402,7 +403,8 @@ export function ConfigurationWorkspace({
                     <Button
                       key={h.name}
                       aria-pressed={host?.name === h.name}
-                      variant={host?.name === h.name ? "secondary" : "ghost"}
+                      variant="ghost"
+                      className="accent-selection"
                       onClick={() => dispatch({ type: "host", name: h.name })}
                     >
                       {h.name}

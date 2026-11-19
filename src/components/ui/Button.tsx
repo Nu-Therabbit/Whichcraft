@@ -13,12 +13,12 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantCls: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary hover:bg-primary-hi",
-  secondary: "bg-canvas border border-rim-subtle text-fg hover:bg-hover",
-  ghost: "text-muted hover:bg-hover hover:text-fg",
-  danger: "bg-destructive text-white hover:bg-destructive-hi",
-  warn: "border border-warn text-warn hover:bg-warn/10",
-  link: "text-muted hover:text-fg hover:underline",
+  primary: "bg-primary text-on-primary",
+  secondary: "bg-canvas border border-rim-subtle text-fg",
+  ghost: "text-muted enabled:hover:text-fg",
+  danger: "bg-destructive text-white",
+  warn: "border border-warn text-warn",
+  link: "text-muted enabled:hover:text-fg enabled:hover:underline",
 };
 
 const sizeCls: Record<Size, string> = {
@@ -40,8 +40,9 @@ export function Button({
     <button
       type="button"
       {...props}
+      data-hover-tone={variant}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-control font-medium transition-colors whitespace-nowrap shrink-0 active:enabled:opacity-80",
+        "accent-hover inline-flex items-center justify-center gap-1.5 rounded-control font-medium transition-colors whitespace-nowrap shrink-0 active:enabled:opacity-80",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas",
         "disabled:opacity-50 disabled:cursor-not-allowed",
         variantCls[variant],

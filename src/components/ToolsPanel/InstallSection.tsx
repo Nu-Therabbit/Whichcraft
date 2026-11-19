@@ -63,7 +63,8 @@ export function InstallSection({
             <li key={v.version}>
               <button
                 type="button"
-                className={`w-full text-left px-3 py-1 font-mono hover:bg-hover ${chosen?.version === v.version ? "bg-selection" : ""}`}
+                aria-pressed={chosen?.version === v.version}
+                className="accent-hover accent-selection w-full rounded-control px-3 py-1 text-left font-mono transition-colors"
                 onClick={() => onChoose(v.version)}
               >
                 {v.version}

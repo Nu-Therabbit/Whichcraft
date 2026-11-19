@@ -35,10 +35,10 @@ export function SegmentedControl<T extends string>({
         <label
           key={opt.value}
           className={cn(
-            "flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-sm font-medium whitespace-nowrap transition-colors",
+            "accent-selection flex items-center gap-1.5 px-2.5 py-1 rounded-control text-sm font-medium text-muted whitespace-nowrap transition-colors",
             "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:focus-visible]:ring-offset-1 has-[:focus-visible]:ring-offset-canvas",
             opt.disabled && "opacity-40 cursor-not-allowed",
-            value === opt.value ? "bg-selection text-fg" : "text-muted hover:bg-hover hover:text-fg",
+            !opt.disabled && value !== opt.value && "accent-hover hover:text-fg",
             stretch && "flex-1 justify-center",
           )}
         >

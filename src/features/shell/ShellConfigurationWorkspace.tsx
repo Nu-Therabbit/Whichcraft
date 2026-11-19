@@ -44,7 +44,7 @@ export function ShellConfigurationWorkspace({
             aria-selected={tab === id}
             aria-controls={`shell-config-panel-${id}`}
             tabIndex={tab === id ? 0 : -1}
-            className={`rounded-control px-2.5 py-1 text-sm font-medium ${tab === id ? "bg-selection text-fg" : "text-muted hover:text-fg"}`}
+            className="accent-selection rounded-control px-2.5 py-1 text-sm font-medium text-muted transition-colors hover:text-fg"
             onClick={() => {
               if (tab !== id) onTab(id);
             }}

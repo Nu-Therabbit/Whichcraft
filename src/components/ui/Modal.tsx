@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { usePresence } from "../../hooks/usePresence";
 import { cn } from "../../lib/cn";
+import { isSelectPickerOpen } from "../../lib/isSelectPickerOpen";
 import { IconButton } from "./IconButton";
 
 interface BaseProps {
@@ -100,7 +101,7 @@ export function Modal({
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !isSelectPickerOpen()) onClose();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);

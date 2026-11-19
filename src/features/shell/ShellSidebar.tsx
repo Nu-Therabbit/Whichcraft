@@ -38,23 +38,23 @@ function NavMark({ page }: { page: ShellPage }) {
 }
 
 export function ShellSidebar({ activePage, openTool, byTool, onPage, onTool }: Props) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [toolsOpen, setToolsOpen] = useState(true);
   const nav = useRef<HTMLDivElement>(null);
-  const [pill, setPill] = useState(0);
+  const [indicatorTop, setIndicatorTop] = useState<number | null>(null);
   // The open tool's row is hidden while Tools is folded, so the section itself says what is open.
   const toolFolded = openTool !== null && !toolsOpen;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the pill follows the selected row and the list's own height
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these changes can move the selected row
   useLayoutEffect(() => {
     const measure = () => {
       const active = nav.current?.querySelector<HTMLElement>("[aria-current]");
-      if (active) setPill(active.offsetTop);
+      if (active) setIndicatorTop(active.offsetTop);
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [activePage, openTool, toolsOpen]);
+  }, [activePage, openTool, toolsOpen, language]);
 
   const pageLink = (id: ShellPage, label: string) => (
     <a
@@ -80,7 +80,14 @@ export function ShellSidebar({ activePage, openTool, byTool, onPage, onTool }: P
         <span>Whichcraft</span>
       </div>
       <div ref={nav} className="shell-nav-list">
-        <span aria-hidden className="shell-nav-pill" data-hidden={toolFolded} style={{ transform: `translateY(${pill}px)` }} />
+        {indicatorTop !== null && (
+          <span
+            aria-hidden
+            className="selection-indicator shell-nav-indicator"
+            data-hidden={toolFolded}
+            style={{ transform: `translateY(${indicatorTop}px)` }}
+          />
+        )}
         {pageLink("tools", t("desktop_shell.nav_tools"))}
         {pageLink("catalog", t("catalog.title"))}
         {pageLink("profiles", t("desktop_shell.nav_profiles"))}

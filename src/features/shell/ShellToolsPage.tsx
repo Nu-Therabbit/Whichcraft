@@ -225,6 +225,7 @@ interface Props {
   onUse: (tool: ToolKind, root: string) => void;
   onInstall: (tool: ToolKind) => void;
   onRescan: () => void;
+  commands: ReactNode;
   /** What Use on a card led to, since a card has nowhere of its own to say it. */
   notice: ReactNode;
   otherTools: ReactNode;
@@ -255,7 +256,7 @@ export function ShellToolsPageCommands({ rescanning, terminalDisabled, onOpenTer
   );
 }
 
-export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onInstall, onRescan, notice, otherTools }: Props) {
+export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onInstall, onRescan, commands, notice, otherTools }: Props) {
   const { t } = useI18n();
   const [sdksOpen, setSdksOpen] = useState(false);
   const visibleTools = OVERVIEW_TOOL_KINDS.filter((tool) =>
@@ -281,6 +282,7 @@ export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onIn
             className="h-8 w-full rounded-control border border-rim-subtle bg-field px-2.5 hover:border-rim"
           />
         </label>
+        {commands}
       </div>
 
       {overview.accountError && (
@@ -309,7 +311,7 @@ export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onIn
 
       <section aria-labelledby="sdk-heading" className="shell-panel mt-3">
         <h2 id="sdk-heading">
-          <button type="button" aria-expanded={sdksOpen} onClick={() => setSdksOpen(!sdksOpen)} className="flex min-h-11 w-full items-center gap-2 rounded-panel bg-transparent px-3 text-left font-medium hover:bg-hover">
+          <button type="button" aria-expanded={sdksOpen} onClick={() => setSdksOpen(!sdksOpen)} className="accent-hover flex min-h-11 w-full items-center gap-2 rounded-panel bg-transparent px-3 text-left font-medium">
             <span className="flex-1">
               {t("desktop_shell.other_sdks")} <span className="font-normal text-muted">· {t("desktop_shell.inventory_only")}</span>
             </span>

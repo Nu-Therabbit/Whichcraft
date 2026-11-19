@@ -2,7 +2,6 @@ import { useI18n } from "../../hooks/useI18n";
 import { useMemo, useState } from "react";
 import packageMetadata from "../../../package.json";
 import licensesData from "../../assets/oss-licenses.json";
-import { cn } from "../../lib/cn";
 import { usePlatformApi } from "../../platform/platformApiContext";
 import { Icon } from "../ui/Icon";
 
@@ -109,12 +108,8 @@ export function LicensesPanel() {
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={cn(
-                "px-3 py-2 rounded-t text-xs font-medium transition-colors -mb-px border-b",
-                tab === t
-                  ? "bg-canvas text-fg border-canvas"
-                  : "text-muted hover:bg-hover hover:text-fg border-transparent",
-              )}
+              aria-pressed={tab === t}
+              className="accent-hover accent-selection rounded-control px-3 py-2 text-xs font-medium text-muted transition-colors hover:text-fg"
             >
               {label}
             </button>
@@ -156,10 +151,8 @@ export function LicensesPanel() {
                     key={e}
                     type="button"
                     onClick={() => setEco(e)}
-                    className={cn(
-                      "px-3 py-1 rounded text-xs font-mono transition-colors",
-                      eco === e ? "bg-surface text-fg" : "text-muted hover:bg-hover hover:text-fg",
-                    )}
+                    aria-pressed={eco === e}
+                    className="accent-hover accent-selection rounded-control px-3 py-1 text-xs font-mono text-muted transition-colors hover:text-fg"
                   >
                     {e === "npm" ? `npm (${ALL.npm.length})` : `Rust (${ALL.rust.length})`}
                   </button>

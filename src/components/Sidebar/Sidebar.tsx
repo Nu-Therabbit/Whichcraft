@@ -1,5 +1,5 @@
 import { scopeLabel } from "../../lib/scopeLabel";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { useResizableWidth } from "../../hooks/useResizableWidth";
 import type { StagedChange } from "../../hooks/useStaged";
@@ -57,6 +57,7 @@ export function Sidebar({
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("All");
   const [secretsOnly, setSecretsOnly] = useState(false);
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [indicatorTop, setIndicatorTop] = useState<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -100,6 +101,13 @@ export function Sidebar({
         });
     }
   }, [filtered, sortBy, staged]);
+
+  const selectedKey = selected ? stagedKey(selected.name, selected.scope) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sorting or filtering can move or hide the selected row
+  useLayoutEffect(() => {
+    const row = selectedKey ? itemRefs.current.get(selectedKey)?.parentElement : null;
+    setIndicatorTop(row?.offsetTop ?? null);
+  }, [selectedKey, sorted]);
 
   const countFor = (scope: VarScope) => vars.filter((v) => v.scope === scope).length;
   const secretCount = vars.filter((v) => resolveSecret(v.name, v.value) !== null).length;
@@ -206,7 +214,14 @@ export function Sidebar({
           <p className="text-center text-dim text-sm py-8">{t("sidebar.empty")}</p>
         )}
         {sorted.length > 0 && (
-          <ul aria-label={t("ui.environment_variables")}>
+          <ul className="relative" aria-label={t("ui.environment_variables")}>
+            {indicatorTop !== null && (
+              <li
+                aria-hidden
+                className="selection-indicator env-variable-indicator"
+                style={{ transform: `translateY(${indicatorTop}px)` }}
+              />
+            )}
             {sorted.map((v) => {
               const key = stagedKey(v.name, v.scope);
               const isSelected = selected?.name === v.name && selected?.scope === v.scope;
@@ -239,7 +254,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={onCreateNew}
-          className="w-full inline-flex items-center gap-1 text-left text-xs text-dim hover:text-muted px-2 py-2 rounded hover:bg-hover transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="accent-hover w-full inline-flex items-center gap-1 text-left text-xs text-dim hover:text-fg px-2 py-2 rounded-control transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Icon name="plus" size={12} />
           {t("sidebar.new_var")}

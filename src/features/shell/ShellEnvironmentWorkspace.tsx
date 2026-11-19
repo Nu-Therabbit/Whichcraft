@@ -153,9 +153,7 @@ export function ShellEnvironmentWorkspace({ envTab, onEnvTab }: Props) {
             aria-selected={envTab === id}
             aria-controls={tabPanelId(id)}
             tabIndex={envTab === id ? 0 : -1}
-            className={`rounded-[6px] px-2.5 py-1 text-sm font-medium transition-colors ${
-              envTab === id ? "bg-selection text-fg" : "text-muted hover:text-fg"
-            }`}
+            className="accent-selection rounded-[6px] px-2.5 py-1 text-sm font-medium text-muted transition-colors hover:text-fg"
             onClick={() => onEnvTab(id)}
           >
             {t(labelKey)}

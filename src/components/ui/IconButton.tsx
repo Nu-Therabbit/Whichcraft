@@ -15,12 +15,13 @@ export function IconButton({ icon, variant = "ghost", className, ...props }: Pro
     <button
       type="button"
       {...props}
+      data-hover-tone={variant === "danger" ? "danger-icon" : undefined}
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-control leading-none transition-colors active:enabled:opacity-80",
+        "accent-hover inline-flex size-8 items-center justify-center rounded-control leading-none transition-colors active:enabled:opacity-80",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas",
         "disabled:opacity-50 disabled:cursor-not-allowed",
-        variant === "ghost" && "text-dim hover:text-fg hover:bg-hover",
-        variant === "danger" && "text-dim hover:text-danger",
+        variant === "ghost" && "text-dim enabled:hover:text-fg",
+        variant === "danger" && "text-dim enabled:hover:text-danger",
         className,
       )}
     >

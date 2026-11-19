@@ -172,10 +172,11 @@ describe("write coordination across workspaces", () => {
       </UndoProvider>,
     );
 
-    await waitFor(() => expect(getSelectedAccount).toHaveBeenCalled());
+    const rescan = await screen.findByRole("button", { name: /^rescan$/i });
+    expect(getSelectedAccount).toHaveBeenCalled();
     const user = userEvent.setup();
     const callsBefore = getSelectedAccount.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: /^rescan$/i }));
+    await user.click(rescan);
     await waitFor(() => expect(getSelectedAccount.mock.calls.length).toBeGreaterThan(callsBefore));
     await waitFor(() => expect(listToolInstallations.mock.calls.length).toBeGreaterThanOrEqual(12));
     expect(screen.getByText(/^This PC$/i)).toBeInTheDocument();

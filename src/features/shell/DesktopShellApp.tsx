@@ -11,7 +11,8 @@ import { useAppServices } from "../../composition/AppServicesContext";
 import { useI18n } from "../../hooks/useI18n";
 import { useTheme } from "../../hooks/useTheme";
 import type { ToolKind } from "../tools/types";
-import { CatalogWorkspace, type CatalogFilter } from "../catalog/CatalogWorkspace";
+import { INITIAL_CATALOG_BROWSE } from "../catalog/CatalogBrowser";
+import { CatalogWorkspace } from "../catalog/CatalogWorkspace";
 import { CatalogEnginePrompt } from "../catalog/CatalogEnginePrompt";
 import { CatalogVersionPicker } from "../catalog/CatalogVersionPicker";
 import { OtherTools } from "../catalog/OtherTools";
@@ -105,9 +106,8 @@ function DesktopShellAppInner() {
   const overview = useToolsOverview(services.tools, services.environment, coordination);
   const [sheetPicker, setSheetPicker] = useState<ToolKind | null>(null);
   const [pickerBusy, setPickerBusy] = useState(false);
-  const catalog = useCatalog(services.tools, coordination, page === "catalog" || sheetPicker !== null);
-  const [catalogQuery, setCatalogQuery] = useState("");
-  const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>("all");
+  const catalog = useCatalog(services.tools, coordination, page === "catalog" || sheetPicker !== null, page === "catalog" && !catalogTool);
+  const [catalogBrowse, setCatalogBrowse] = useState(INITIAL_CATALOG_BROWSE);
   const browsePosition = useRef<{ top: number; short: string | null }>({ top: 0, short: null });
   const [catalogLatest, setCatalogLatest] = useState<Record<string, string | null>>({});
   const [unavailableReleases, setUnavailableReleases] = useState<Record<string, string[]>>({});
@@ -284,15 +284,6 @@ function DesktopShellAppInner() {
                   <h1 ref={pageHeadingRef} tabIndex={-1}>
                     {pageTitle}
                   </h1>
-                  {activePage === "tools" && (
-                    <ShellToolsPageCommands
-                      rescanning={overview.rescanning}
-                      terminalDisabled={shellTools.state.plan.applying}
-                      onOpenTerminal={() => shellTools.dispatch({ type: "openTerminal" })}
-                      onRescan={rescanTools}
-                      onInstall={() => goPage("catalog")}
-                    />
-                  )}
                   <ShellAppHeaderActions />
                 </header>
                 <div key={activePage} className="shell-page">
@@ -311,6 +302,15 @@ function DesktopShellAppInner() {
                         setSheetPicker(tool);
                       }}
                       onRescan={rescanTools}
+                      commands={
+                        <ShellToolsPageCommands
+                          rescanning={overview.rescanning}
+                          terminalDisabled={shellTools.state.plan.applying}
+                          onOpenTerminal={() => shellTools.dispatch({ type: "openTerminal" })}
+                          onRescan={rescanTools}
+                          onInstall={() => goPage("catalog")}
+                        />
+                      }
                       otherTools={<OtherTools inventory={catalog.inventory} reload={catalog.reloadInventory}
                         target={otherTarget} onFocusTarget={clearOtherTarget} />}
                       notice={
@@ -346,8 +346,7 @@ function DesktopShellAppInner() {
                     />
                   )}
                   {activePage === "catalog" && <CatalogWorkspace catalog={catalog} short={catalogTool}
-                    query={catalogQuery} setQuery={(query) => { browsePosition.current.top = 0; setCatalogQuery(query); }}
-                    filter={catalogFilter} setFilter={(filter) => { browsePosition.current.top = 0; setCatalogFilter(filter); }}
+                    browse={catalogBrowse} onBrowse={setCatalogBrowse}
                     browsePosition={browsePosition} latest={catalogLatest} onLatest={onCatalogLatest}
                     installedCount={(tool) => tool.integrated ? overview.byTool[tool.integrated].installations.length
                       : catalog.inventory.status === "ready" ? catalog.inventory.value.filter((item) => tool.backends.includes(item.toolRef.backend)).length : 0}

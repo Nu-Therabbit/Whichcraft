@@ -41,9 +41,10 @@ export function SidebarRow({
     // biome-ignore lint/a11y/useKeyWithClickEvents: mouse-only convenience so the scope badge stays clickable; keyboard selection is already handled by the inner button's onKeyDown
     <li
       onClick={onSelect}
+      data-selected={isSelected}
       className={cn(
-        "group flex items-center gap-1 mx-2 w-[calc(100%-1rem)] rounded transition-colors",
-        isSelected ? "bg-surface text-fg" : "text-muted hover:bg-hover hover:text-fg",
+        "env-variable-row group relative flex items-center gap-1 mx-2 w-[calc(100%-1rem)] rounded transition-colors",
+        isSelected ? "text-fg" : "text-muted",
       )}
     >
       <button
@@ -81,7 +82,7 @@ export function SidebarRow({
         aria-label={t("ui.copy_value_of", { name: v.name })}
         title={t("ui.copy_value")}
         className={cn(
-          "shrink-0 text-xs p-1 rounded transition-all",
+          "accent-hover shrink-0 text-xs p-1 rounded transition-all",
           "opacity-0 group-hover:opacity-100 focus:opacity-100",
           copiedKey === entryKey ? "text-success" : "text-dim hover:text-muted",
         )}

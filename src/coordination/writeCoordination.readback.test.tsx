@@ -347,10 +347,11 @@ describe("write coordination readback and admission", () => {
       </UndoProvider>,
     );
 
-    await waitFor(() => expect(getSelectedAccount).toHaveBeenCalled());
+    const rescan = await screen.findByRole("button", { name: /^rescan$/i });
+    expect(getSelectedAccount).toHaveBeenCalled();
     expect(coordination.getAccountToken()).toBe("local");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /^rescan$/i }));
+    await user.click(rescan);
     await waitFor(() => expect(coordination.getAccountToken()).toBe("S-1-2-3"));
   });
 });

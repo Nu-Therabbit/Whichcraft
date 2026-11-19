@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { WriteCoordinatorFacade } from "../../coordination/createWriteCoordinator";
 import type { ToolsApi } from "../tools/api";
 import type { CatalogTool, ManagedInstallation } from "./types";
@@ -12,6 +12,7 @@ export type CatalogRead<T> =
 interface State {
   registry: CatalogRead<CatalogTool[]>;
   inventory: CatalogRead<ManagedInstallation[]>;
+  registryLatest: Record<string, string> | null;
   registryRevision: number;
   inventoryRevision: number;
 }
@@ -20,6 +21,7 @@ type Message =
   | { type: "reloadRegistry" }
   | { type: "reloadInventory" }
   | { type: "registryRead"; result: CatalogRead<CatalogTool[]> }
+  | { type: "registryLatestRead"; result: Record<string, string> }
   | { type: "inventoryRead"; result: CatalogRead<ManagedInstallation[]> };
 
 function reduce(state: State, msg: Message): State {
@@ -30,23 +32,30 @@ function reduce(state: State, msg: Message): State {
       return { ...state, inventoryRevision: state.inventoryRevision + 1 };
     case "registryRead":
       return { ...state, registry: msg.result };
+    case "registryLatestRead":
+      return { ...state, registryLatest: msg.result };
     case "inventoryRead":
       return { ...state, inventory: msg.result };
   }
 }
 
-export function useCatalog(tools: ToolsApi, coordination: WriteCoordinatorFacade, open: boolean) {
-  const [{ registry, inventory, registryRevision, inventoryRevision }, dispatch] = useReducer(
-    reduce,
-    {
+export function useCatalog(
+  tools: ToolsApi,
+  coordination: WriteCoordinatorFacade,
+  open: boolean,
+  browsing: boolean,
+) {
+  const [{ registry, inventory, registryLatest, registryRevision, inventoryRevision }, dispatch] =
+    useReducer(reduce, {
       registry: { status: "loading" },
       inventory: { status: "loading" },
+      registryLatest: null,
       registryRevision: 0,
       inventoryRevision: 0,
-    },
-  );
+    });
   const reloadRegistry = useCallback(() => dispatch({ type: "reloadRegistry" }), []);
   const reloadInventory = useCallback(() => dispatch({ type: "reloadInventory" }), []);
+  const latestPending = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reload replaces the read after retry or engine download.
   useEffect(() => {
@@ -70,6 +79,26 @@ export function useCatalog(tools: ToolsApi, coordination: WriteCoordinatorFacade
       current = false;
     };
   }, [tools, open, registryRevision]);
+
+  useEffect(() => {
+    if (
+      !browsing ||
+      registry.status !== "ready" ||
+      registryLatest !== null ||
+      latestPending.current
+    )
+      return;
+    latestPending.current = true;
+    void tools
+      .catalogLatest()
+      .then(
+        (result) => dispatch({ type: "registryLatestRead", result }),
+        () => {}, // The pinned registry and version picker work independently of the index.
+      )
+      .finally(() => {
+        latestPending.current = false;
+      });
+  }, [tools, browsing, registry.status, registryLatest]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Inventory writes invalidate this read.
   useEffect(() => {
@@ -100,5 +129,5 @@ export function useCatalog(tools: ToolsApi, coordination: WriteCoordinatorFacade
     [coordination, reloadInventory],
   );
 
-  return { registry, inventory, reloadRegistry, reloadInventory };
+  return { registry, inventory, registryLatest, reloadRegistry, reloadInventory };
 }

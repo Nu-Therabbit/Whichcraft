@@ -88,18 +88,14 @@ export function StagedModal({
             )}
           </div>
           {hasListValues && (
-            <div className="flex rounded border border-rim overflow-hidden text-xs">
+            <div className="flex gap-1 rounded-control border border-rim p-0.5 text-xs">
               {(["delta", "full"] as ViewMode[]).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setViewMode(mode)}
-                  className={cn(
-                    "px-2 py-1 capitalize transition-colors",
-                    viewMode === mode
-                      ? "bg-accent text-canvas font-semibold"
-                      : "text-muted hover:text-fg hover:bg-hover",
-                  )}
+                  aria-pressed={viewMode === mode}
+                  className="accent-hover accent-selection rounded-control px-2 py-1 capitalize text-muted transition-colors hover:text-fg"
                 >
                   {mode === "delta" ? t("staged.view_delta") : t("staged.view_full")}
                 </button>

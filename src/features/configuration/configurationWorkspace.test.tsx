@@ -333,3 +333,42 @@ it.each(["includeIf", "identity"] as const)(
     expect(review).toContainElement(document.activeElement as HTMLElement);
   },
 );
+
+it("shares the repository between the Git and SSH tabs but keeps each executable separate", async () => {
+  const user = userEvent.setup();
+  const api = fakeConfigurationApi();
+  const fixture = configurationFixture();
+  fixture.recentRepositories = [
+    { path: "E:/repos/sample", available: true },
+    { path: "E:/repos/other", available: true },
+  ];
+  fixture.ssh.clients = [{ path: "C:/Windows/OpenSSH/ssh.exe", label: "OpenSSH 9.5", effective: true }];
+  api.inspectConfiguration = vi.fn(async () => fixture);
+  render(
+    <UndoProvider>
+      <AppServicesProvider services={splitWhichcraftApi(fakeApi(api))}>
+        <WriteCoordinatorProvider><DesktopShellApp /></WriteCoordinatorProvider>
+      </AppServicesProvider>
+    </UndoProvider>,
+  );
+  await user.click(await screen.findByRole("link", { name: "Git & SSH" }));
+  await screen.findByText("local@example.test");
+
+  await user.selectOptions(screen.getByLabelText("Repository"), "E:/repos/other");
+  await user.selectOptions(screen.getByLabelText("Git executable"), "C:/Git/cmd/git.exe");
+
+  await user.click(screen.getByRole("tab", { name: "SSH" }));
+  await screen.findByLabelText("SSH client");
+  // The repository follows to the other tab; the Git executable does not.
+  expect(screen.getByLabelText("Repository")).toHaveValue("E:/repos/other");
+  expect(screen.getByLabelText("SSH client")).toHaveValue("");
+  expect(screen.queryByLabelText("Git executable")).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("SSH client"), "C:/Windows/OpenSSH/ssh.exe");
+
+  await user.click(screen.getByRole("tab", { name: "Git config" }));
+  await screen.findByLabelText("Git executable");
+  expect(screen.getByLabelText("Repository")).toHaveValue("E:/repos/other");
+  expect(screen.getByLabelText("Git executable")).toHaveValue("C:/Git/cmd/git.exe");
+  await user.click(screen.getByRole("tab", { name: "SSH" }));
+  expect(await screen.findByLabelText("SSH client")).toHaveValue("C:/Windows/OpenSSH/ssh.exe");
+});

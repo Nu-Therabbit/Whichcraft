@@ -282,7 +282,7 @@ export function DetailPanel({
                 <button
                   type="button"
                   onClick={() => onStageAddToPath(variable.scope as "User" | "System")}
-                  className="text-xs text-accent hover:text-accent-hi px-2 py-1 rounded hover:bg-accent/10 transition-colors"
+                  className="accent-hover text-xs text-accent hover:text-accent-hi px-2 py-1 rounded transition-colors"
                   title={t("ui.add_to_path_hint")}
                 >
                   {t("detail.add_to_path")}
@@ -294,7 +294,7 @@ export function DetailPanel({
                 <button
                   type="button"
                   onClick={() => setOverrideSeparator("plain")}
-                  className="text-xs text-dim hover:text-muted px-2 py-1 rounded hover:bg-hover transition-colors"
+                  className="accent-hover text-xs text-dim hover:text-fg px-2 py-1 rounded transition-colors"
                 >
                   {t("detail.plain_text")}
                 </button>
@@ -303,14 +303,14 @@ export function DetailPanel({
                   <button
                     type="button"
                     onClick={() => setOverrideSeparator(";")}
-                    className="text-xs text-dim hover:text-muted px-2 py-1 rounded hover:bg-hover transition-colors"
+                    className="accent-hover text-xs text-dim hover:text-fg px-2 py-1 rounded transition-colors"
                   >
                     {t("detail.list_semicolon")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setOverrideSeparator(",")}
-                    className="text-xs text-dim hover:text-muted px-2 py-1 rounded hover:bg-hover transition-colors"
+                    className="accent-hover text-xs text-dim hover:text-fg px-2 py-1 rounded transition-colors"
                   >
                     {t("detail.list_comma")}
                   </button>
