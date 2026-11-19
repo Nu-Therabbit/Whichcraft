@@ -94,7 +94,7 @@ export const enCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Which developer tools does Whichcraft manage?',
-        answer: 'You can switch between installations of Java, Node.js, Python, Go, Flutter, and Git. Whichcraft can also install, update, and uninstall Java (Temurin), Node.js, Python, Go, and Flutter; Git is switch-only. Android SDK and NDK, MSVC, and the Windows SDK are shown for reference and cannot be changed from the app.',
+        answer: 'Switch between existing installations of Java, Node.js, Python, Go, Flutter, and Git. Catalog installs Java from multiple distributions, Node.js, CPython or PyPy, Go, and Flutter. It also installs Bun, Deno, .NET SDK, and Zig, which you can remove from Other tools. Android SDK and NDK, MSVC, and the Windows SDK are shown for reference.',
       },
       {
         id: 'switching',
@@ -109,7 +109,7 @@ export const enCopy: LandingCopy = {
       {
         id: 'mise',
         question: 'Do I need to install mise first?',
-        answer: 'No. The first time it is needed, Whichcraft downloads a pinned version of mise and checks its hash. It uses its own data folder and config, separate from any mise you already run. Tools it installs go into an install folder you choose, and nothing on PATH changes until you select one.',
+        answer: 'Whichcraft provides a Download action in Catalog if its pinned mise engine is missing, and verifies the download hash. It uses its own data and configuration folders. Installations go into the folder you choose. Use in Developer tools is the separate step that changes your Windows Selection.',
       },
       {
         id: 'admin',
@@ -185,8 +185,8 @@ export const enCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: 'Install and update',
-      desc: 'Install Temurin, Node.js, Python, Go, and Flutter from the app. An update installs next to the old version, switches to it, then offers to remove the old one.',
+      title: 'Install from Catalog',
+      desc: 'Browse the pinned mise registry, check reported versions, and filter by backend, ecosystem, or type. Install supported releases alongside your existing versions.',
     },
     {
       icon: '☰',
@@ -258,7 +258,7 @@ export const enCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: 'No telemetry. The app goes online only to check GitHub for new versions and to fetch the tools you choose to install, along with the pinned mise it uses to install them.',
+  privacyNote: 'Whichcraft has no built-in usage analytics. It checks GitHub for app updates, reads the public mise-versions index, and fetches tool metadata and downloads. The pinned mise engine can report successful installs to mise-versions.',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: 'Releases',
@@ -273,7 +273,7 @@ export const jaCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Whichcraft で管理できる開発ツールは何ですか？',
-        answer: 'Java、Node.js、Python、Go、Flutter、Git のインストールを切り替えられます。Java (Temurin)、Node.js、Python、Go、Flutter はインストール、更新、アンインストールにも対応し、Git は切り替えのみです。Android SDK と NDK、MSVC、Windows SDK は参照用の表示で、アプリからは変更できません。',
+        answer: 'Java、Node.js、Python、Go、Flutter、Git の既存のインストールを切り替えられます。Catalog からは、複数のディストリビューションの Java、Node.js、CPython または PyPy、Go、Flutter をインストールできます。Bun、Deno、.NET SDK、Zig もインストールでき、Other tools から削除できます。Android SDK と NDK、MSVC、Windows SDK は参照用です。',
       },
       {
         id: 'switching',
@@ -288,7 +288,7 @@ export const jaCopy: LandingCopy = {
       {
         id: 'mise',
         question: '先に mise をインストールする必要はありますか？',
-        answer: 'いいえ。必要になった時点で、Whichcraft が固定バージョンの mise をダウンロードしてハッシュを確認します。データフォルダーと設定はお使いの mise とは別です。ツールは選択したインストール先に入り、選択するまで PATH は変わりません。',
+        answer: '固定バージョンの mise がない場合は、Catalog からダウンロードできます。Whichcraft はハッシュを検証し、専用のデータと設定フォルダーを使います。ツールは指定したフォルダーに入り、Windows で使うインストールは Developer tools の Use で切り替えます。',
       },
       {
         id: 'admin',
@@ -364,8 +364,8 @@ export const jaCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: 'インストールと更新',
-      desc: 'Temurin、Node.js、Python、Go、Flutter をアプリからインストール。更新は古いバージョンの隣にインストールして切り替え、その後で古いものの削除を提案します。',
+      title: 'Catalog からインストール',
+      desc: '固定バージョンの mise のレジストリを閲覧し、バージョンを確認できます。バックエンド、エコシステム、種類で絞り込み、対応するバージョンを既存のバージョンと並べてインストールできます。',
     },
     {
       icon: '☰',
@@ -437,7 +437,7 @@ export const jaCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: 'テレメトリはありません。アプリが通信するのは、GitHub での新バージョン確認と、選択したツールおよびそのインストールに使う固定バージョンの mise の取得だけです。',
+  privacyNote: 'Whichcraft に独自の利用状況分析はありません。GitHub でアプリの更新を確認し、公開されている mise-versions のインデックスやツールのメタデータ、配布ファイルを取得します。固定バージョンの mise は、インストールの成功を mise-versions に報告することがあります。',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: 'リリース',
@@ -452,7 +452,7 @@ export const zhCNCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Whichcraft 可以管理哪些开发工具？',
-        answer: '可以在 Java、Node.js、Python、Go、Flutter 和 Git 的不同安装之间切换。Java (Temurin)、Node.js、Python、Go 和 Flutter 还支持安装、更新和卸载；Git 只支持切换。Android SDK 和 NDK、MSVC 以及 Windows SDK 仅供查看，不能在应用中更改。',
+        answer: '可以切换 Java、Node.js、Python、Go、Flutter 和 Git 的现有安装。Catalog 支持安装多种发行版的 Java、Node.js、CPython 或 PyPy、Go 和 Flutter，也可安装 Bun、Deno、.NET SDK 和 Zig，并在 Other tools 中卸载。Android SDK 和 NDK、MSVC 以及 Windows SDK 仅供查看。',
       },
       {
         id: 'switching',
@@ -467,7 +467,7 @@ export const zhCNCopy: LandingCopy = {
       {
         id: 'mise',
         question: '需要先安装 mise 吗？',
-        answer: '不需要。首次用到时，Whichcraft 会下载固定版本的 mise 并校验哈希。它使用独立的数据文件夹和配置，与你自己的 mise 互不影响。工具会安装到你选择的文件夹，在你选中之前 PATH 不会改变。',
+        answer: '缺少固定版本的 mise 时，可以在 Catalog 中下载。Whichcraft 会校验哈希并使用独立的数据和配置目录。工具安装到你选择的目录。要切换 Windows 使用的版本，请在 Developer tools 中选择 Use。',
       },
       {
         id: 'admin',
@@ -543,8 +543,8 @@ export const zhCNCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: '安装和更新',
-      desc: '在应用中安装 Temurin、Node.js、Python、Go 和 Flutter。更新会把新版本装在旧版本旁边并切换过去，然后询问是否移除旧版本。',
+      title: '从 Catalog 安装',
+      desc: '浏览固定版本 mise 的工具注册表、查看版本，并按后端、生态系统或类型筛选。支持的版本可以与现有版本并存。',
     },
     {
       icon: '☰',
@@ -616,7 +616,7 @@ export const zhCNCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: '没有遥测。应用只会联网向 GitHub 检查新版本，以及获取你选择安装的工具和安装它们所用的固定版本 mise。',
+  privacyNote: 'Whichcraft 不内置使用分析。它会在 GitHub 上检查应用更新，读取公开的 mise-versions 索引，并获取工具元数据和下载文件。固定版本的 mise 可能会向 mise-versions 报告安装成功的记录。',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: '发行版',
@@ -631,7 +631,7 @@ export const ruCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Какими инструментами разработки управляет Whichcraft?',
-        answer: 'Можно переключаться между установками Java, Node.js, Python, Go, Flutter и Git. Для Java (Temurin), Node.js, Python, Go и Flutter также доступны установка, обновление и удаление; Git можно только переключать. Android SDK и NDK, MSVC и Windows SDK показываются для справки и не изменяются из приложения.',
+        answer: 'Можно переключаться между установленными версиями Java, Node.js, Python, Go, Flutter и Git. В каталоге доступны разные дистрибутивы Java, Node.js, CPython или PyPy, Go и Flutter. Там же можно установить Bun, Deno, .NET SDK и Zig, а удалить их можно через Other tools. Android SDK и NDK, MSVC и Windows SDK показаны для справки.',
       },
       {
         id: 'switching',
@@ -646,7 +646,7 @@ export const ruCopy: LandingCopy = {
       {
         id: 'mise',
         question: 'Нужно ли сначала устанавливать mise?',
-        answer: 'Нет. Когда это понадобится, Whichcraft загрузит закреплённую версию mise и проверит её хеш. Приложение использует собственную папку данных и конфигурацию, отдельно от вашего mise. Инструменты устанавливаются в выбранную вами папку, и PATH не меняется, пока вы не выберете установку.',
+        answer: 'Если закреплённая версия mise отсутствует, её можно загрузить из каталога. Whichcraft проверяет хеш и использует собственные каталоги данных и настроек. Инструменты устанавливаются в выбранную папку. Версию, которую использует Windows, можно сменить отдельно через Use в Developer tools.',
       },
       {
         id: 'admin',
@@ -722,8 +722,8 @@ export const ruCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: 'Установка и обновление',
-      desc: 'Устанавливайте Temurin, Node.js, Python, Go и Flutter из приложения. Обновление ставится рядом со старой версией, переключается на новую и предлагает удалить старую.',
+      title: 'Установка из каталога',
+      desc: 'Просматривайте реестр закреплённой версии mise, сверяйте версии и фильтруйте по бэкенду, экосистеме или типу. Поддерживаемые версии можно устанавливать рядом с уже установленными.',
     },
     {
       icon: '☰',
@@ -795,7 +795,7 @@ export const ruCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: 'Телеметрии нет. Приложение выходит в сеть только для проверки новых версий на GitHub и загрузки выбранных вами инструментов вместе с закреплённой версией mise, которая их устанавливает.',
+  privacyNote: 'В Whichcraft нет встроенной аналитики использования. Приложение проверяет обновления на GitHub, читает открытый индекс mise-versions и загружает метаданные и файлы инструментов. Закреплённая версия mise может сообщать об успешных установках в mise-versions.',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: 'Релизы',
@@ -810,7 +810,7 @@ export const koCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Whichcraft는 어떤 개발 도구를 관리하나요?',
-        answer: 'Java, Node.js, Python, Go, Flutter, Git의 설치 간에 전환할 수 있습니다. Java(Temurin), Node.js, Python, Go, Flutter는 설치, 업데이트, 제거도 지원하며 Git은 전환만 가능합니다. Android SDK와 NDK, MSVC, Windows SDK는 참고용으로만 표시되며 앱에서 변경할 수 없습니다.',
+        answer: '기존 Java, Node.js, Python, Go, Flutter, Git 설치 간에 전환할 수 있습니다. Catalog에서는 여러 Java 배포판, Node.js, CPython 또는 PyPy, Go, Flutter를 설치할 수 있습니다. Bun, Deno, .NET SDK, Zig도 설치할 수 있으며 Other tools에서 제거할 수 있습니다. Android SDK와 NDK, MSVC, Windows SDK는 참고용입니다.',
       },
       {
         id: 'switching',
@@ -825,7 +825,7 @@ export const koCopy: LandingCopy = {
       {
         id: 'mise',
         question: 'mise를 먼저 설치해야 하나요?',
-        answer: '아니요. 필요할 때 Whichcraft가 고정된 버전의 mise를 내려받아 해시를 확인합니다. 데이터 폴더와 설정은 사용 중인 mise와 분리됩니다. 도구는 선택한 설치 폴더에 들어가며, 직접 선택하기 전까지 PATH는 바뀌지 않습니다.',
+        answer: '고정된 버전의 mise가 없으면 Catalog에서 다운로드할 수 있습니다. Whichcraft는 해시를 확인하고 전용 데이터 및 설정 폴더를 사용합니다. 도구는 지정한 폴더에 설치되며, Windows에서 사용할 설치는 Developer tools의 Use로 별도로 바꿉니다.',
       },
       {
         id: 'admin',
@@ -901,8 +901,8 @@ export const koCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: '설치와 업데이트',
-      desc: 'Temurin, Node.js, Python, Go, Flutter를 앱에서 설치합니다. 업데이트는 이전 버전 옆에 설치하고 전환한 뒤 이전 버전 제거를 제안합니다.',
+      title: 'Catalog에서 설치',
+      desc: '고정된 mise 레지스트리에서 도구와 버전을 확인하고 백엔드, 생태계 또는 유형으로 필터링할 수 있습니다. 지원되는 버전은 기존 버전과 나란히 설치할 수 있습니다.',
     },
     {
       icon: '☰',
@@ -974,7 +974,7 @@ export const koCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: '텔레메트리는 없습니다. 앱은 GitHub에서 새 버전을 확인하고, 선택한 도구와 이를 설치하는 데 쓰는 고정 버전의 mise를 받을 때만 온라인에 연결합니다.',
+  privacyNote: 'Whichcraft에 자체 사용 분석 기능은 없습니다. GitHub에서 앱 업데이트를 확인하고 공개 mise-versions 인덱스, 도구 메타데이터 및 파일을 가져옵니다. 고정된 mise 엔진은 성공한 설치를 mise-versions에 보고할 수 있습니다.',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: '릴리스',
@@ -989,7 +989,7 @@ export const viCopy: LandingCopy = {
       {
         id: 'tools',
         question: 'Whichcraft quản lý những công cụ phát triển nào?',
-        answer: 'Bạn có thể chuyển giữa các bản cài đặt của Java, Node.js, Python, Go, Flutter và Git. Java (Temurin), Node.js, Python, Go và Flutter còn có thể cài đặt, cập nhật và gỡ bỏ; Git chỉ có thể chuyển đổi. Android SDK và NDK, MSVC và Windows SDK chỉ hiển thị để tham khảo và không thể thay đổi từ ứng dụng.',
+        answer: 'Bạn có thể chuyển giữa các bản cài đặt sẵn có của Java, Node.js, Python, Go, Flutter và Git. Catalog cài được nhiều bản phân phối Java, Node.js, CPython hoặc PyPy, Go và Flutter. Bạn cũng có thể cài Bun, Deno, .NET SDK và Zig rồi gỡ chúng trong Other tools. Android SDK và NDK, MSVC và Windows SDK được hiển thị để tham khảo.',
       },
       {
         id: 'switching',
@@ -1004,7 +1004,7 @@ export const viCopy: LandingCopy = {
       {
         id: 'mise',
         question: 'Tôi có cần cài mise trước không?',
-        answer: 'Không. Khi cần, Whichcraft tải xuống phiên bản mise đã ghim và kiểm tra mã băm. Ứng dụng dùng thư mục dữ liệu và cấu hình riêng, tách biệt với mise bạn đang dùng. Công cụ được cài vào thư mục bạn chọn, và PATH không đổi cho đến khi bạn chọn một bản cài đặt.',
+        answer: 'Khi chưa có phiên bản mise đã ghim, bạn có thể tải phiên bản đó trong Catalog. Whichcraft kiểm tra mã băm và dùng các thư mục dữ liệu, cấu hình riêng. Công cụ được cài vào thư mục đã chọn. Dùng Use trong Developer tools để đổi bản cài đặt mà Windows sử dụng.',
       },
       {
         id: 'admin',
@@ -1080,8 +1080,8 @@ export const viCopy: LandingCopy = {
     },
     {
       icon: '↓',
-      title: 'Cài đặt và cập nhật',
-      desc: 'Cài Temurin, Node.js, Python, Go và Flutter ngay trong ứng dụng. Bản cập nhật được cài cạnh phiên bản cũ, chuyển sang bản mới rồi đề xuất gỡ bản cũ.',
+      title: 'Cài đặt từ Catalog',
+      desc: 'Duyệt danh mục của phiên bản mise đã ghim, xem phiên bản và lọc theo backend, hệ sinh thái hoặc loại. Cài các phiên bản được hỗ trợ song song với bản đang có.',
     },
     {
       icon: '☰',
@@ -1153,7 +1153,7 @@ export const viCopy: LandingCopy = {
     label: 'Built with',
     items: ['Tauri v2', 'React 19', 'TypeScript', 'Tailwind CSS v4', 'Rust'],
   },
-  privacyNote: 'Không có telemetry. Ứng dụng chỉ kết nối mạng để kiểm tra phiên bản mới trên GitHub và tải các công cụ bạn chọn cài, cùng phiên bản mise đã ghim dùng để cài chúng.',
+  privacyNote: 'Whichcraft không tích hợp phân tích mức sử dụng. Ứng dụng kiểm tra bản cập nhật trên GitHub, đọc chỉ mục mise-versions công khai và tải siêu dữ liệu cùng các tệp công cụ. Phiên bản mise đã ghim có thể báo cáo các lần cài đặt thành công cho mise-versions.',
   footer: {
     copyright: '© 2026 Whichcraft · MIT License',
     releases: 'Bản phát hành',

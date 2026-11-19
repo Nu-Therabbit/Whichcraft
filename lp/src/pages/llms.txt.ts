@@ -24,12 +24,17 @@ export const GET: APIRoute = ({ site }) => {
 
 > ${enCopy.description}
 
-Whichcraft is a free, open-source GUI (desktop app) for Windows 10/11 (Tauri v2 + React + Rust) that lets developers manage versions of Java, Node.js, Python, Go, Flutter, and Git, and choose which installation Windows uses by default. It writes paths directly with no shims, shows every environment change as a plan before applying it, and can undo it. Named tool profiles apply several selections together. Git is switch-only; Android SDK and NDK, MSVC, and the Windows SDK are inventory only. Per-project versions are out of scope. It also includes an environment variable editor with secret detection, encrypted snapshots, and a dry-run-by-default CLI for environment variables. Git configuration shows repository commit identity, source precedence, and includeIf rules. SSH configuration shows hosts, source files, and key references. Supported existing values and global include rules follow preview, Apply, readback, and selective Undo. SSH inspection is static and does not test authentication. No telemetry in the app itself.
+Whichcraft is a free, open-source Windows 10/11 desktop app (Tauri v2 + React + Rust). Developer tools switches between installations of Java, Node.js, Python, Go, Flutter, and Git. It writes paths directly with no shims, shows environment changes before applying them, and supports Undo. Tool Profiles apply several selections together. Android SDK and NDK, MSVC, and the Windows SDK are inventory only.
+
+Catalog browses the pinned mise registry. Start in Installable or switch to Installed or All tools. Search and filter by backend, ecosystem, or type, and see registry version summaries from the public mise-versions index. Catalog installs Java from several distributions, Node.js, CPython or PyPy, Go, and Flutter. Bun, Deno, .NET SDK, and Zig can also be installed and removed under Developer tools → Other tools. Installation and changing the Windows Selection are separate actions.
+
+Environment includes staged edits, secret detection, encrypted snapshots, and a dry-run-by-default CLI for environment variables. Git & SSH shows repository commit identity, source precedence, includeIf rules, SSH hosts, source files, and key references. Supported edits follow preview, Apply, readback, and selective Undo. SSH inspection is static. ${enCopy.privacyNote}
 
 ## Docs
 
 - [Landing page](${url("")}): Overview and screenshots${RELEASE_PUBLISHED ? ", download links" : ""}. Also available in 日本語, 简体中文, Русский, 한국어, and Tiếng Việt.
 - [GitHub repository](${GITHUB_URL}): Source, DESIGN.md architecture notes, issue tracker.
+- [Catalog guide](${GITHUB_URL}/blob/main/docs/catalog.md): Filters, Windows installation support, and version and network sources.
 - [Git and SSH guide](${GITHUB_URL}/blob/main/docs/configuration.md): Supported configuration edits, impact preview, Undo, and limits.
 ${
   RELEASE_PUBLISHED
