@@ -111,7 +111,7 @@ html.light[data-accent="graphite"] { --color-accent: #27272a; --color-accent-hi:
     --control-hover-ring: var(--color-warn);
   }
 
-  :is(.accent-hover, .shell-card-head, .shell-card-more, button[role="tab"], select:not([multiple], [size])) {
+  :is(.accent-hover, .shell-card-more, button[role="tab"], select:not([multiple], [size])) {
     &:hover:where(:not(:disabled, [aria-disabled="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], [aria-pressed="true"], :is(select:open))) {
       background-color: var(--control-hover-fill, var(--accent-hover-fill));
 
@@ -589,7 +589,6 @@ html.light[data-accent="graphite"] { --color-accent: #27272a; --color-accent-hi:
     border-radius: 11px 11px 0 0;
     background: transparent;
     text-align: left;
-    transition: background-color var(--duration-feedback) linear;
   }
   .shell-card-name {
     display: block;
@@ -615,6 +614,14 @@ html.light[data-accent="graphite"] { --color-accent: #27272a; --color-accent-hi:
     overflow: hidden;
     border-radius: 11px 11px 0 0;
     pointer-events: none;
+  }
+  @media (hover: hover) {
+    .shell-card:has(> .shell-card-head:hover) > .shell-card-mark {
+      background-color: color-mix(in srgb, var(--tool) 12%, transparent);
+    }
+  }
+  .shell-card:has(> .shell-card-head:focus) > .shell-card-mark {
+    background-color: color-mix(in srgb, var(--tool) 22%, transparent);
   }
   .shell-card-mark::after {
     content: "";
