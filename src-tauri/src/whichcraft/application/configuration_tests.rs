@@ -10,7 +10,10 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        // CI runners set TEMP to an 8.3 name (RUNNER~1), but Git matches `gitdir:` against long names.
+        let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let temp = temp.to_str().unwrap().trim_start_matches(r"\\?\");
+        let root = tempfile::tempdir_in(temp).unwrap();
         let git = std::process::Command::new("where.exe")
             .arg("git.exe")
             .output()
