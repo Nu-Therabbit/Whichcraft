@@ -16,9 +16,6 @@ struct SshEvaluationContext<'a> {
     host: &'a str,
     runtime: &'a ConfigurationRuntime,
     documents: &'a [Document],
-    /// Match `Host` lines as native OpenSSH does: spelling counts, and a `Host` line inside an
-    /// included file stops applying where that file ends. The inspection view does neither.
-    native: bool,
 }
 /// GIT_SSH_COMMAND and core.sshCommand are split like a shell would; GIT_SSH is one program path
 /// taking no arguments, spaces and all.
@@ -196,7 +193,6 @@ impl ConfigurationApp {
                     host: &name,
                     runtime,
                     documents,
-                    native: false,
                 },
                 &mut evaluation,
             )?;
@@ -453,7 +449,6 @@ impl ConfigurationApp {
                     host: name,
                     runtime,
                     documents,
-                    native: true,
                 },
                 &mut evaluation,
             )?;
@@ -597,7 +592,6 @@ impl ConfigurationApp {
             host,
             runtime,
             documents,
-            native,
         } = context;
         if depth > 20 {
             result
@@ -614,7 +608,7 @@ impl ConfigurationApp {
         for d in &document.syntax.directives {
             match d.key.as_str() {
                 "host" => {
-                    result.active = host_patterns(&d.value, host, native);
+                    result.active = host_patterns(&d.value, host);
                     result.dynamic = false;
                 }
                 "match" => {
@@ -644,11 +638,10 @@ impl ConfigurationApp {
                                     .push(format!("Missing include: {}", source_path(&path)));
                             }
                             for target in targets {
+                                // As in OpenSSH, a Host or Match line ends with its own file.
                                 let before = (result.active, result.dynamic);
                                 self.evaluate_ssh(&target, context, result, depth + 1)?;
-                                if native {
-                                    (result.active, result.dynamic) = before;
-                                }
+                                (result.active, result.dynamic) = before;
                             }
                         }
                     }
@@ -768,22 +761,15 @@ pub(super) fn words(text: &str) -> Vec<String> {
     }
     result
 }
-fn host_patterns(patterns: &str, host: &str, native: bool) -> bool {
-    let fold = |text: &str| {
-        if native {
-            text.to_owned()
-        } else {
-            text.to_ascii_lowercase()
-        }
-    };
-    let host = fold(host);
+/// OpenSSH matches the destination as typed; case counts.
+fn host_patterns(patterns: &str, host: &str) -> bool {
     let mut matched = false;
     for pattern in words(patterns) {
         if let Some(negative) = pattern.strip_prefix('!') {
-            if wildcard(&fold(negative), &host) {
+            if wildcard(negative, host) {
                 return false;
             }
-        } else if wildcard(&fold(&pattern), &host) {
+        } else if wildcard(&pattern, host) {
             matched = true;
         }
     }

@@ -2664,3 +2664,149 @@ fn configuration_api_new_host_is_read_by_native_openssh_as_previewed() {
     f.app.undo(&written.operation.unwrap().id).unwrap();
     assert_eq!(oracle("MixedCase.test")["hostname"], "mixedcase.test");
 }
+
+/// The fixture's `.ssh` as an `Include` argument.
+fn ssh_folder(f: &Fixture) -> String {
+    f.root
+        .path()
+        .join(".ssh")
+        .display()
+        .to_string()
+        .replace('\\', "/")
+}
+
+/// What the inspection says `name` gets for `key`, if any line it read gives one.
+fn inspected<'a>(ssh: &'a SshInspection, name: &str, key: &str) -> Option<&'a str> {
+    ssh.hosts
+        .iter()
+        .find(|h| h.name == name)
+        .unwrap_or_else(|| panic!("no host {name}"))
+        .values
+        .iter()
+        .find(|o| o.key == key)
+        .map(|o| o.value.as_str())
+}
+
+/// The inspection and native OpenSSH must agree on every key. `None` means no line sets it, so
+/// native prints its default.
+fn assert_inspected_as_native(
+    ssh: &SshInspection,
+    oracle: &impl Fn(&str) -> HashMap<String, String>,
+    name: &str,
+    expected: &[(&str, Option<&str>)],
+) {
+    let native = oracle(name);
+    for (key, value) in expected {
+        let default = match *key {
+            "port" => "22",
+            "identitiesonly" | "forwardagent" => "no",
+            _ => panic!("no default recorded for {key}"),
+        };
+        assert_eq!(
+            native[*key],
+            value.unwrap_or(default),
+            "native {name} {key}"
+        );
+        assert_eq!(inspected(ssh, name, key), *value, "inspected {name} {key}");
+    }
+}
+
+#[test]
+fn configuration_api_inspects_host_lines_and_includes_as_native_openssh_does() {
+    let f = ssh_fixture("");
+    // Absolute paths keep native OpenSSH inside the fixture.
+    let folder = ssh_folder(&f);
+    f.file(
+        ".ssh/config",
+        &format!(
+            "Include {folder}/other.conf\nUser after-include\nHost MixedCase\n    Port 1111\nHost * !Excluded\n    IdentitiesOnly yes\nHost oracle\n    Include {folder}/inner.conf\n    Port 2222\nHost mixedcase Excluded excluded\n"
+        ),
+    );
+    f.file(".ssh/other.conf", "Host other\n    Port 2\n");
+    f.file(".ssh/inner.conf", "Host unrelated\n    ForwardAgent yes\n");
+    let oracle = native_ssh(&f, &[".ssh/config", ".ssh/other.conf", ".ssh/inner.conf"]);
+    let view = f.app.inspect(&ConfigurationContext::default()).unwrap();
+    for (name, port, identities_only) in [
+        ("MixedCase", Some("1111"), Some("yes")),
+        ("mixedcase", None, Some("yes")),
+        ("Excluded", None, None),
+        ("excluded", None, Some("yes")),
+        ("oracle", Some("2222"), Some("yes")),
+        ("other", Some("2"), Some("yes")),
+        ("unrelated", None, Some("yes")),
+    ] {
+        assert_inspected_as_native(
+            &view.ssh,
+            &oracle,
+            name,
+            &[
+                ("port", port),
+                ("identitiesonly", identities_only),
+                ("forwardagent", None),
+            ],
+        );
+        // `User` follows the first Include, whose own Host line ends with that file.
+        assert_eq!(oracle(name)["user"], "after-include", "native {name}");
+        assert_eq!(
+            inspected(&view.ssh, name, "user"),
+            Some("after-include"),
+            "inspected {name}"
+        );
+    }
+}
+
+#[test]
+fn configuration_api_follows_a_relative_quoted_include_path_with_a_space() {
+    let f = ssh_fixture("Include \"my dir/work.conf\"\n");
+    fs::create_dir(f.root.path().join(".ssh/my dir")).unwrap();
+    f.file(".ssh/my dir/work.conf", "Host work\n    User spaced\n");
+    let view = f.app.inspect(&ConfigurationContext::default()).unwrap();
+    assert_eq!(inspected(&view.ssh, "work", "user"), Some("spaced"));
+    assert_eq!(view.ssh.hosts[0].unresolved, Vec::<String>::new());
+    assert!(view
+        .ssh
+        .sources
+        .iter()
+        .any(|s| Path::new(&s.path).ends_with("my dir/work.conf")));
+    assert_eq!(view.ssh.add_host.configured_hosts, ["work"]);
+}
+
+#[test]
+fn configuration_api_splits_quoted_include_and_host_arguments_as_native_openssh_does() {
+    let f = ssh_fixture("");
+    let folder = ssh_folder(&f);
+    for child in ["my dir", "other dir"] {
+        fs::create_dir(f.root.path().join(".ssh").join(child)).unwrap();
+    }
+    f.file(
+        ".ssh/config",
+        &format!(
+            "Include \"{folder}/my dir/whole.conf\"\nInclude '{folder}/other dir/single.conf' \"{folder}/my dir/second.conf\" # note\nInclude {folder}/\"my dir\"/part.conf\nHost \"first\" \"second\"\n    Port 2200\n"
+        ),
+    );
+    f.file(".ssh/my dir/whole.conf", "Host work\n    Port 2201\n");
+    f.file(".ssh/other dir/single.conf", "Host single\n    Port 2202\n");
+    f.file(".ssh/my dir/second.conf", "Host paired\n    Port 2203\n");
+    f.file(".ssh/my dir/part.conf", "Host part\n    Port 2204\n");
+    let oracle = native_ssh(
+        &f,
+        &[
+            ".ssh/config",
+            ".ssh/my dir/whole.conf",
+            ".ssh/other dir/single.conf",
+            ".ssh/my dir/second.conf",
+            ".ssh/my dir/part.conf",
+        ],
+    );
+    let view = f.app.inspect(&ConfigurationContext::default()).unwrap();
+    for (name, port) in [
+        ("work", "2201"),
+        ("single", "2202"),
+        ("paired", "2203"),
+        ("part", "2204"),
+        ("first", "2200"),
+        ("second", "2200"),
+    ] {
+        assert_inspected_as_native(&view.ssh, &oracle, name, &[("port", Some(port))]);
+    }
+}

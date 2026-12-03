@@ -4,6 +4,8 @@ use std::ops::Range;
 #[derive(Debug, Clone)]
 pub struct Directive {
     pub key: String,
+    /// Decoded, except on SSH `Host` and `Include` lines, which keep their quotes so the
+    /// arguments can still be told apart.
     pub value: String,
     pub span: Range<usize>,
     pub line: usize,
@@ -170,6 +172,12 @@ pub fn parse_document(text: &str, ssh: bool) -> SourceSyntax {
                     .unwrap_or_default(),
                 name
             )
+        };
+        // These take several SSH arguments, so only their quotes say where each one ends.
+        let value = if ssh && (key == "host" || key == "include") {
+            raw.to_owned()
+        } else {
+            value
         };
         result.directives.push(Directive {
             key,
