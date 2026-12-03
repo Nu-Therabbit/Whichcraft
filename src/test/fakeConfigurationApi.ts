@@ -21,6 +21,7 @@ export function fakeConfigurationApi(): ConfigurationApi {
       },
     ],
     warnings: [],
+    addedLines: null,
   };
   return {
     inspectConfiguration: vi.fn(async () => fixture),
@@ -40,5 +41,6 @@ export function fakeConfigurationApi(): ConfigurationApi {
     configurationOperation: vi.fn(async () => null),
     acknowledgeConfigurationRecovery: vi.fn(async () => {}),
     forgetConfigurationRepository: vi.fn(async () => {}),
+    openConfigurationSource: vi.fn(async () => {}),
   };
 }

@@ -14,7 +14,7 @@ Identity shows commit identity and authentication-related references. includeIf 
 | --- | --- |
 | Git config | Existing user.name, user.email, and core.sshCommand occurrences in supported writable sources |
 | includeIf | Add or edit global gitdir, gitdir/i, and hasconfig:remote.*.url rules pointing to existing files |
-| SSH | One existing IdentityFile occurrence in its declaring writable source |
+| SSH | One existing IdentityFile occurrence in its declaring writable source, or a new Host block in the selected client's user configuration |
 
 Click Edit, change the form, and select Preview to review the exact target and diff. Conditional-rule impact compares the selected and remembered repositories; it does not scan every repository on the machine. A matched rule may leave the effective email unchanged because a local value overrides it. A result marked unresolved is not a verified prediction.
 
@@ -26,11 +26,25 @@ SSH shows hosts, configuration sources, ordered identity references, and public-
 
 Inspection does not connect to a server, execute configured commands, alter known_hosts, or manage agent identities. It does not show private-key contents. Dynamic Match conditions remain unresolved, and key references do not prove authentication success.
 
+## Add a host
+
+Under **Hosts**, **Add host** opens one form for `Host`, `HostName`, `User`, `Port`, `IdentityFile` and `IdentitiesOnly`. Several names in `Host` are separated by spaces; wildcards are not accepted. `IdentityFile` is an existing key file, written as a full path or one starting with `~/`; its contents are never read. The button is off, with the reason shown, when the selected client's user configuration does not exist, is read-only or cannot be parsed. Whichcraft does not create that file.
+
+Buttons above the fields fill `Host`, `HostName`, `User` and `Port` from the SSH URLs of your Git remotes, or from GitHub, GitLab and Bitbucket. A remote is offered only for `ssh://`, `git+ssh://`, `ssh+git://` and `[user@]host:path` URLs that no `insteadOf` rewrites. Host names keep the remote's spelling, because OpenSSH matches `Host` lines case-sensitively. A name some `Host` line already declares is not offered again. Nothing contacts a server or reads `known_hosts`.
+
+OpenSSH keeps the first value it finds, so the block goes before the first `Match` or wildcard `Host` block, above the comments attached to it, and otherwise at the end of the file. **Preview** shows the path, the added lines, and warnings where an earlier line already sets a value for the name, another `IdentityFile` is tried first, a `Match` condition cannot be evaluated, or Git's SSH command sets `-i` or `-F`. Neither Preview nor Apply runs `ssh`, and a written block does not prove that authentication succeeds.
+
+**Undo** removes only the added block. It stops without writing if the block was changed, appears twice, or has gained lines underneath that would move into the block above.
+
+## Open in editor
+
+Each file under **Config files**, and each file a selected host is declared in, has an **Open in editor** button. It starts Notepad from the Windows system folder with that one file. Whichcraft does not read an editor setting from Git or the environment. Edits made in Notepad have no Whichcraft Preview or Undo; save, then select **Refresh**. A plan reviewed before the edit is refused. The button is off while Whichcraft runs as administrator, so the editor does not get administrator rights. Read-only files open too, and Windows decides whether a save is allowed.
+
 ## Undo and limits
 
 Undo reverses the latest successful configuration operation across Git and SSH, including after restart. It preserves unrelated later edits and refuses a conflicting or ambiguous target. Interrupted or unverified operations appear in the recovery banner. There is one configuration Undo level, separate from Environment and Tools.
 
-System and worktree-specific sources are inspection-only. Unsupported syntax, encodings, protected/redirected sources, and secret-bearing entries can also be read-only. The forms do not create identity files, generate keys, delete/reorder rules, or provide arbitrary file editing. Writes require a filesystem that supports the Windows transactional publication guard.
+System and worktree-specific sources are inspection-only. Unsupported syntax, encodings, protected/redirected sources, and secret-bearing entries can also be read-only. The forms do not create configuration or identity files, generate keys, change or delete existing Host blocks, delete/reorder rules, or edit arbitrary text; use **Open in editor** for that. Writes require a filesystem that supports the Windows transactional publication guard.
 
 Remote-URL rules require Git 2.36 or newer. Impact preview requires Git 2.32 or newer; local-source edits and shared global/local include chains can be unresolved. Repository trust failures are not bypassed. Configuration changes do not switch tool versions or create per-project Tool Profiles.
 

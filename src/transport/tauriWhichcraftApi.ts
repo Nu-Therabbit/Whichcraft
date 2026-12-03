@@ -27,6 +27,8 @@ export const tauriWhichcraftApi: WhichcraftApi = {
   configurationOperation: () => invoke("configuration_operation"),
   acknowledgeConfigurationRecovery: (id) => invoke("configuration_acknowledge", { id }),
   forgetConfigurationRepository: (path) => invoke("configuration_forget_repository", { path }),
+  openConfigurationSource: (inspection, source) =>
+    invoke("configuration_open_source", { inspection, source }),
   getLaunchOptions: () => invoke("get_launch_options"),
   getEnvVars: () => invoke<EnvVar[]>("get_env_vars"),
   getUnsupportedEnvValues: () => invoke<UnsupportedEnvValue[]>("get_unsupported_env_values"),

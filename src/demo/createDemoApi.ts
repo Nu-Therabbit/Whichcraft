@@ -351,6 +351,7 @@ export function createDemoApi(
     configurationOperation: async () => null,
     acknowledgeConfigurationRecovery: async () => {},
     forgetConfigurationRepository: async () => {},
+    openConfigurationSource: async () => { throw new Error("Open in editor is unavailable in demo mode."); },
     getRecoveryStatus: async () => null,
     resumeApply: async () => {},
     rollBackApply: async () => ({ conflicts: [], restored: 0 }),

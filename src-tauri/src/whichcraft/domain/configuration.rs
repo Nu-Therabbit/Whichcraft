@@ -72,6 +72,9 @@ pub struct GitInspection {
     pub rules: Vec<ConditionalInclude>,
     pub diagnostics: Vec<String>,
     pub trust_command: Option<String>,
+    /// Ids of remote URLs a `url.<base>.insteadOf` rewrites, matched before redaction.
+    #[serde(skip)]
+    pub rewritten_remotes: Vec<String>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,6 +82,14 @@ pub struct SshHost {
     pub name: String,
     pub values: Vec<ConfigOccurrence>,
     pub unresolved: Vec<String>,
+    /// Every `Host` line that names this host exactly; empty for a name only a remote uses.
+    pub declarations: Vec<SshDeclaration>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshDeclaration {
+    pub source: String,
+    pub line: usize,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +110,29 @@ pub struct SshInspection {
     pub hosts: Vec<SshHost>,
     pub keys: Vec<PublicKeyInfo>,
     pub diagnostics: Vec<String>,
+    pub add_host: SshAddHostTarget,
+    pub remote_suggestions: Vec<SshRemoteSuggestion>,
+}
+/// Where a new `Host` block would go: the selected client's user configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshAddHostTarget {
+    pub path: Option<String>,
+    /// Why no block can be added, when it cannot.
+    pub unavailable: Option<String>,
+    /// Changes with any file that client reads, including ones a `-F` command hides from view.
+    pub revision: String,
+    /// Names some `Host` line spells exactly.
+    pub configured_hosts: Vec<String>,
+}
+/// A host the Git remotes reach over SSH that no `Host` line names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshRemoteSuggestion {
+    pub host: String,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub remotes: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,6 +150,8 @@ pub struct ConfigurationInspection {
     pub git: GitInspection,
     pub ssh: SshInspection,
     pub operation: Option<ConfigurationOperationView>,
+    /// The app holds administrator rights, so it does not start an editor.
+    pub elevated: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
@@ -137,6 +173,15 @@ pub enum ConfigurationIntent {
         source: String,
         condition: String,
         target: String,
+    },
+    /// A new `Host` block. Empty `host_name`, `user` and `port` are left out of it.
+    AddSshHost {
+        host: String,
+        host_name: String,
+        user: String,
+        port: String,
+        identity_file: String,
+        identities_only: bool,
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +210,14 @@ pub struct ConfigurationPlan {
     pub after: String,
     pub impacts: Vec<ConfigurationImpact>,
     pub warnings: Vec<String>,
+    /// The lines of `after` a new block occupies.
+    pub added_lines: Option<ConfigurationLines>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigurationLines {
+    pub first: usize,
+    pub last: usize,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

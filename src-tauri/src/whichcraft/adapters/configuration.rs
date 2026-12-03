@@ -2,7 +2,12 @@
 use crate::{
     error::WhichcraftError,
     whichcraft::{
-        domain::configuration::ConfigExecutable, ports::configuration::*,
+        adapters::win::process::WinProcessRunner,
+        domain::configuration::ConfigExecutable,
+        ports::{
+            configuration::*,
+            process::{ProcessRunner, ProcessSpec},
+        },
         tools::background::background_command,
     },
 };
@@ -69,10 +74,7 @@ impl ConfigurationIo for NativeConfigurationIo {
             }
             return Ok(runtime);
         }
-        use crate::whichcraft::{
-            adapters::win::process::WinProcessRunner, compose::windows_app, domain::ToolKind,
-            ports::process::ProcessRunner,
-        };
+        use crate::whichcraft::{compose::windows_app, domain::ToolKind};
         let app = windows_app();
         let mut executables = vec![];
         for installation in app.list_tools(ToolKind::Git)? {
@@ -290,6 +292,32 @@ impl ConfigurationIo for NativeConfigurationIo {
             temp.persist(&self.journal).map_err(|e| e.error)?;
         }
         Ok(())
+    }
+    fn elevated(&self) -> bool {
+        self.isolated.is_none() && crate::env_store::is_elevated()
+    }
+    fn system_directory(&self) -> ConfigResult<PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+        let mut buffer = [0u16; 260];
+        let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) };
+        if length == 0 || length as usize >= buffer.len() {
+            return Err(WhichcraftError::InvalidInput(
+                "Windows did not report its system folder".into(),
+            ));
+        }
+        Ok(PathBuf::from(std::ffi::OsString::from_wide(
+            &buffer[..length as usize],
+        )))
+    }
+    fn start(&self, spec: &ProcessSpec) -> ConfigResult<()> {
+        // A fixture must never start a real program; tests that expect a start record it instead.
+        if self.isolated.is_some() {
+            return Err(WhichcraftError::InvalidInput(
+                "Fixtures start no programs".into(),
+            ));
+        }
+        WinProcessRunner.spawn(spec)
     }
 }
 

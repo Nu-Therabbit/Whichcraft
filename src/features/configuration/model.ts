@@ -22,6 +22,9 @@ export interface ConfigurationState {
   refresh: number;
   livePlan: ConfigurationPlan | null;
   liveError: string | null;
+  openError: { source: string; message: string } | null;
+  /** The applied operation that added a host, so that undoing it returns to the first host. */
+  addedHost: string | null;
 }
 export const initialConfigurationState: ConfigurationState = {
   gitTab: "identity",
@@ -39,6 +42,8 @@ export const initialConfigurationState: ConfigurationState = {
   refresh: 0,
   livePlan: null,
   liveError: null,
+  openError: null,
+  addedHost: null,
 };
 export type ConfigurationMessage =
   | { type: "section"; page: "git-config" | "ssh"; section: string }
@@ -53,7 +58,8 @@ export type ConfigurationMessage =
   | { type: "writing" }
   | { type: "result"; result: ConfigurationWriteResult }
   | { type: "live"; plan: ConfigurationPlan | null; error: string | null }
-  | { type: "operation"; operation: ConfigurationOperation | null };
+  | { type: "operation"; operation: ConfigurationOperation | null }
+  | { type: "openError"; error: ConfigurationState["openError"] };
 export function configurationReduce(
   state: ConfigurationState,
   message: ConfigurationMessage,
@@ -76,6 +82,7 @@ export function configurationReduce(
         plan: null,
         draft: null,
         error: null,
+        openError: null,
       };
     case "refresh":
       return {
@@ -84,8 +91,10 @@ export function configurationReduce(
         liveError: null,
         refresh: state.refresh + 1,
         plan: null,
-        draft: null,
+        // A new host names nothing from the old inspection, so the typed values stay.
+        draft: state.draft?.kind === "addSshHost" ? state.draft : null,
         error: null,
+        openError: null,
       };
     case "loading":
       return { ...state, loading: true, error: null };
@@ -111,20 +120,37 @@ export function configurationReduce(
       return { ...state, loading: false, plan: message.plan };
     case "writing":
       return { ...state, writing: true, error: null };
-    case "result":
-      return {
+    case "result": {
+      const newHost = state.draft?.kind === "addSshHost" ? state.draft : null;
+      // Only an apply has a reviewed plan.
+      const added = state.plan && message.result.status === "written" ? newHost : null;
+      const next = {
         ...state,
         writing: false,
         result: message.result,
         operation: message.result.operation,
         plan: null,
-        draft: null,
+        // Typed values stay until their own block is written.
+        draft: added ? null : newHost,
         refresh: state.refresh + 1,
       };
+      if (added)
+        return {
+          ...next,
+          sshTab: "hosts",
+          host: added.host.trim().split(/\s+/)[0],
+          addedHost: message.result.operation?.id ?? null,
+        };
+      if (message.result.status === "restored" && state.addedHost === state.operation?.id)
+        return { ...next, host: "", addedHost: null };
+      return next;
+    }
     case "live":
       return { ...state, livePlan: message.plan, liveError: message.error };
     case "operation":
       return { ...state, operation: message.operation };
+    case "openError":
+      return { ...state, openError: message.error };
   }
 }
 
@@ -136,6 +162,7 @@ export type ConfigurationUserIntent =
         | "refresh"
         | "chooseRepository"
         | "chooseIncludeTarget"
+        | "chooseIdentityFile"
         | "preview"
         | "apply"
         | "undo"
@@ -146,5 +173,6 @@ export type ConfigurationUserIntent =
   | { type: "edit"; draft: ConfigurationIntent | null }
   | { type: "chooseRuleFolder"; caseSensitive: boolean }
   | { type: "forget"; path: string }
+  | { type: "openSource"; source: string }
   | { type: "section"; page: "git-config" | "ssh"; section: string }
   | { type: "host"; name: string };

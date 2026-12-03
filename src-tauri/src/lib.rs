@@ -115,6 +115,7 @@ pub fn run() {
             commands::configuration::configuration_operation,
             commands::configuration::configuration_acknowledge,
             commands::configuration::configuration_forget_repository,
+            commands::configuration::configuration_open_source,
             commands::env::get_env_vars,
             commands::env::get_unsupported_env_values,
             commands::env::get_registry_snapshot,

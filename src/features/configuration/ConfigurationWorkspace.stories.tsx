@@ -98,11 +98,13 @@ function ConfigurationStory({
             identity,
           ],
           unresolved: [],
+          declarations: [{ source, line: 2 }],
         },
         {
           name: "bitbucket.org",
           values: [{ ...identity, id: "work", value: "~/.ssh/id_work" }],
           unresolved: ["Unresolved Match condition; no commands were executed"],
+          declarations: [],
         },
       ],
       keys: [
@@ -115,6 +117,16 @@ function ConfigurationStory({
         },
       ],
       diagnostics: [],
+      addHost: {
+        path: "C:/Users/sample/.ssh/config",
+        unavailable: null,
+        revision: "ssh",
+        configuredHosts: ["github-personal", "gitlab.com"],
+      },
+      remoteSuggestions: [
+        { host: "github.com", user: "git", port: null, remotes: ["origin"] },
+        { host: "git.example.test", user: "git", port: 2222, remotes: ["company", "mirror"] },
+      ],
     };
     const services = splitWhichcraftApi(createUnavailableWhichcraftApi("Not used in this story"));
     const plan: ConfigurationPlan = {
@@ -142,10 +154,25 @@ function ConfigurationStory({
       warnings: [
         "Only the current and recent repositories are covered. Other repositories may be affected.",
       ],
+      addedLines: null,
+    };
+    const config = "C:/Users/sample/.ssh/config";
+    const hostPlan: ConfigurationPlan = {
+      id: "host-plan",
+      source: config,
+      scope: "user",
+      before: "Host github-personal\n  HostName github.com\n\nHost *\n  User deploy\n",
+      after:
+        'Host github-personal\n  HostName github.com\n\nHost github.com\n    User git\n    IdentityFile "C:/Users/sample/.ssh/id_personal"\n    IdentitiesOnly yes\n\nHost *\n  User deploy\n',
+      impacts: [],
+      warnings: [
+        "IdentityFile ~/.ssh/id_default from C:/Users/sample/.ssh/config:1 is tried before the new key for github.com",
+      ],
+      addedLines: { first: 4, last: 7 },
     };
     services.configuration = {
       inspectConfiguration: async () => fixture,
-      planConfiguration: async () => plan,
+      planConfiguration: async ({ intent }) => (intent.kind === "addSshHost" ? hostPlan : plan),
       applyConfiguration: async () => ({
         status: "written",
         readback: "verified",
@@ -162,6 +189,7 @@ function ConfigurationStory({
         recovery ? { id: "pending", source, status: "pending", recovery: "after" } : null,
       acknowledgeConfigurationRecovery: async () => {},
       forgetConfigurationRepository: async () => {},
+      openConfigurationSource: async () => {},
     };
     services.platform.pickFolder = async () => "E:/Work";
     services.platform.pickFile = async () => "C:/Users/sample/.gitconfig-work";
@@ -230,6 +258,35 @@ export const Review: Story = {
   },
 };
 
+async function openNewHost(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByRole("button", { name: "Add host" }));
+  await userEvent.click(canvas.getByRole("button", { name: "github.com · remote origin" }));
+  await userEvent.selectOptions(
+    canvas.getByLabelText("IdentityFile"),
+    "C:/Users/sample/.ssh/id_personal",
+  );
+  return canvas;
+}
+export const AddHost: Story = {
+  args: { page: "ssh" },
+  play: async ({ canvasElement }) => {
+    await openNewHost(canvasElement);
+  },
+};
+export const AddHostReview: Story = {
+  args: { page: "ssh" },
+  play: async ({ canvasElement }) => {
+    const canvas = await openNewHost(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Preview" }));
+    await expect(
+      within(document.body).findByRole("dialog", { name: "Review configuration change" }),
+    ).resolves.toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  },
+};
+export const AddHostLight: Story = { ...AddHost, globals: { theme: "light" } };
+export const AddHostReviewLight: Story = { ...AddHostReview, globals: { theme: "light" } };
 export const GitLight: Story = { ...Git, globals: { theme: "light" } };
 export const SshLight: Story = { ...Ssh, globals: { theme: "light" } };
 export const ReviewLight: Story = { ...Review, globals: { theme: "light" } };

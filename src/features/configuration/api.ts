@@ -60,6 +60,12 @@ export interface SshHost {
   name: string;
   values: ConfigOccurrence[];
   unresolved: string[];
+  /** Every `Host` line naming this host exactly; empty for a name only a remote uses. */
+  declarations: SshDeclaration[];
+}
+export interface SshDeclaration {
+  source: string;
+  line: number;
 }
 export interface PublicKeyInfo {
   path: string;
@@ -76,6 +82,24 @@ export interface SshInspection {
   hosts: SshHost[];
   keys: PublicKeyInfo[];
   diagnostics: string[];
+  addHost: SshAddHostTarget;
+  /** Hosts the Git remotes reach over SSH that no `Host` line names. */
+  remoteSuggestions: SshRemoteSuggestion[];
+}
+/** Where a new `Host` block would go: the selected client's user configuration. */
+export interface SshAddHostTarget {
+  path: string | null;
+  /** Why no block can be added, when it cannot. */
+  unavailable: string | null;
+  revision: string;
+  /** Names some `Host` line spells exactly. */
+  configuredHosts: string[];
+}
+export interface SshRemoteSuggestion {
+  host: string;
+  user: string | null;
+  port: number | null;
+  remotes: string[];
 }
 export interface ConfigurationOperation {
   id: string;
@@ -91,10 +115,23 @@ export interface ConfigurationInspection {
   git: GitInspection;
   ssh: SshInspection;
   operation: ConfigurationOperation | null;
+  /** The app holds administrator rights, so it does not start an editor. */
+  elevated: boolean;
+}
+/** A new `Host` block. Empty `hostName`, `user` and `port` are left out of it. */
+export interface AddSshHostIntent {
+  kind: "addSshHost";
+  host: string;
+  hostName: string;
+  user: string;
+  port: string;
+  identityFile: string;
+  identitiesOnly: boolean;
 }
 export type ConfigurationIntent =
   | { kind: "gitValue" | "sshIdentity"; occurrence: string; value: string }
-  | { kind: "includeRule"; rule: string | null; source: string; condition: string; target: string };
+  | { kind: "includeRule"; rule: string | null; source: string; condition: string; target: string }
+  | AddSshHostIntent;
 export interface ConfigurationImpact {
   repository: string;
   status: string;
@@ -111,6 +148,8 @@ export interface ConfigurationPlan {
   after: string;
   impacts: ConfigurationImpact[];
   warnings: string[];
+  /** The lines of `after`, from 1, that a new block occupies. */
+  addedLines: { first: number; last: number } | null;
 }
 export interface ConfigurationWriteResult {
   status: string;
@@ -129,4 +168,6 @@ export interface ConfigurationApi {
   configurationOperation(): Promise<ConfigurationOperation | null>;
   acknowledgeConfigurationRecovery(id: string): Promise<void>;
   forgetConfigurationRepository(path: string): Promise<void>;
+  /** Opens one file of an inspection in Notepad. */
+  openConfigurationSource(inspection: string, source: string): Promise<void>;
 }

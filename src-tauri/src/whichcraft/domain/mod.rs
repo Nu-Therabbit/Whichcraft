@@ -14,6 +14,7 @@ pub mod plan;
 pub mod profiles;
 pub mod selection;
 pub mod settings;
+pub mod ssh_host;
 pub mod store_layout;
 pub mod tool;
 pub mod uninstall;

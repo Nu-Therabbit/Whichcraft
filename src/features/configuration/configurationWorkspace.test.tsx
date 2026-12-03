@@ -16,6 +16,17 @@ import { UndoProvider } from "../../contexts/UndoContext";
 import { inst } from "../../test/toolsTestHarness";
 
 beforeEach(() => window.history.replaceState(null, "", "/"));
+function renderSsh(api: ReturnType<typeof fakeConfigurationApi>, platform = {}) {
+  return render(
+    <AppServicesProvider services={splitWhichcraftApi(fakeApi({ ...api, ...platform }))}>
+      <WriteCoordinatorProvider>
+        <ConfigurationProvider>
+          <ConfigurationWorkspace page="ssh" />
+        </ConfigurationProvider>
+      </WriteCoordinatorProvider>
+    </AppServicesProvider>,
+  );
+}
 it("shows native identity origins and reviews, cancels, applies and undoes an email edit", async () => {
   const user = userEvent.setup();
   const api = fakeConfigurationApi();
@@ -195,7 +206,7 @@ it("opens Git configuration from the real Git tool sheet and navigates to SSH ho
   const user = userEvent.setup();
   const api = fakeConfigurationApi();
   const fixture = configurationFixture();
-  fixture.ssh.hosts = [{ name: "github-personal", values: [], unresolved: [] }];
+  fixture.ssh.hosts = [{ name: "github-personal", values: [], unresolved: [], declarations: [] }];
   api.inspectConfiguration = vi.fn(async () => fixture);
   const services = splitWhichcraftApi(
     fakeApi({
@@ -238,8 +249,8 @@ it("selects a host and edits only its chosen IdentityFile through review and und
     reason: null,
   };
   fixture.ssh.hosts = [
-    { name: "github-personal", values: [], unresolved: [] },
-    { name: "bitbucket.org", values: [identity], unresolved: [] },
+    { name: "github-personal", values: [], unresolved: [], declarations: [] },
+    { name: "bitbucket.org", values: [identity], unresolved: [], declarations: [] },
   ];
   api.inspectConfiguration = vi.fn(async () => fixture);
   const services = splitWhichcraftApi(fakeApi(api));
@@ -293,7 +304,7 @@ it.each(["includeIf", "identity"] as const)(
       id: "work-rule", condition: "gitdir/i:E:/Work/", target: "~/work.gitconfig",
       source: "C:/Users/sample/.gitconfig", line: 2, editable: true, reason: null, active: false,
     }];
-    fixture.ssh.hosts = [{ name: "bitbucket.org", values: [], unresolved: [] }];
+    fixture.ssh.hosts = [{ name: "bitbucket.org", values: [], unresolved: [], declarations: [] }];
     api.inspectConfiguration = vi.fn(async () => fixture);
     let finishPreview!: () => void;
     const pendingPreview = new Promise<void>((resolve) => { finishPreview = resolve; });
@@ -371,4 +382,263 @@ it("shares the repository between the Git and SSH tabs but keeps each executable
   expect(screen.getByLabelText("Git executable")).toHaveValue("C:/Git/cmd/git.exe");
   await user.click(screen.getByRole("tab", { name: "SSH" }));
   expect(await screen.findByLabelText("SSH client")).toHaveValue("C:/Windows/OpenSSH/ssh.exe");
+});
+
+it("opens an SSH source from the file list and from the host that declares it", async () => {
+  const user = userEvent.setup();
+  const api = fakeConfigurationApi();
+  const fixture = configurationFixture();
+  const config = "C:/Users/sample/.ssh/config";
+  const work = "C:/Users/sample/.ssh/work.conf";
+  fixture.ssh.sources = [config, work].map((path) => ({
+    path, scope: "user", includedFrom: null, revision: path, content: "", writable: false,
+    reason: null,
+  }));
+  fixture.ssh.hosts = [
+    {
+      name: "work", values: [], unresolved: [],
+      declarations: [{ source: work, line: 1 }, { source: work, line: 9 }, { source: config, line: 4 }],
+    },
+    { name: "remote-only", values: [], unresolved: [], declarations: [] },
+  ];
+  api.inspectConfiguration = vi.fn(async () => fixture);
+  renderSsh(api);
+  expect(await screen.findByText(`Declared in ${work}:1, 9`)).toBeInTheDocument();
+  expect(screen.getByText(`Declared in ${config}:4`)).toBeInTheDocument();
+  expect(screen.getByText(/no Whichcraft Preview or Undo/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: `Open in editor: ${work}` }));
+  expect(api.openConfigurationSource).toHaveBeenCalledWith("inspection-1", work);
+  await user.click(screen.getByRole("button", { name: "remote-only" }));
+  expect(screen.queryByText(/^Declared in/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Open in editor/ })).not.toBeInTheDocument();
+
+  vi.mocked(api.openConfigurationSource).mockRejectedValueOnce("Invalid input: start notepad failed");
+  await user.click(screen.getByRole("button", { name: "Config files" }));
+  await user.click(screen.getByText(config));
+  await user.click(screen.getByRole("button", { name: `Open in editor: ${config}` }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("start notepad failed");
+  expect(screen.getAllByRole("button", { name: /^Open in editor/ })).toHaveLength(2);
+});
+
+it("turns Open in editor off with a visible reason while the app is elevated", async () => {
+  const user = userEvent.setup();
+  const api = fakeConfigurationApi();
+  const fixture = configurationFixture();
+  fixture.elevated = true;
+  const config = "C:/Users/sample/.ssh/config";
+  fixture.ssh.sources = [
+    { path: config, scope: "user", includedFrom: null, revision: "a", content: "", writable: true, reason: null },
+  ];
+  fixture.ssh.hosts = [
+    { name: "work", values: [], unresolved: [], declarations: [{ source: config, line: 1 }] },
+  ];
+  api.inspectConfiguration = vi.fn(async () => fixture);
+  renderSsh(api);
+  const button = await screen.findByRole("button", { name: `Open in editor: ${config}` });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/runs as administrator/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Config files" }));
+  await user.click(screen.getByText(config));
+  expect(screen.getByRole("button", { name: `Open in editor: ${config}` })).toBeDisabled();
+  expect(screen.getByText(/runs as administrator/)).toBeVisible();
+});
+
+function newHostFixture() {
+  const fixture = configurationFixture();
+  const key = "C:/Users/sample/.ssh/id_new";
+  fixture.ssh.keys = [
+    { path: key, exists: true, referenced: false, algorithm: null, fingerprint: null },
+    { path: "C:/Users/sample/.ssh/gone", exists: false, referenced: true, algorithm: null, fingerprint: null },
+  ];
+  fixture.ssh.hosts = ["first", "gitlab.com"].map((name) => ({
+    name, values: [], unresolved: [], declarations: [],
+  }));
+  fixture.ssh.addHost = {
+    path: "C:/Users/sample/.ssh/config",
+    unavailable: null,
+    revision: "a",
+    configuredHosts: ["first", "gitlab.com"],
+  };
+  fixture.ssh.remoteSuggestions = [
+    { host: "git.example.test", user: "git", port: 2222, remotes: ["company", "mirror"] },
+    { host: "github.com", user: null, port: null, remotes: ["origin"] },
+  ];
+  return { fixture, key };
+}
+
+it("adds a host from the form through preview, apply and undo", async () => {
+  const user = userEvent.setup();
+  const api = fakeConfigurationApi();
+  const { fixture, key } = newHostFixture();
+  const added = {
+    ...fixture,
+    ssh: {
+      ...fixture.ssh,
+      hosts: [...fixture.ssh.hosts, { name: "work", values: [], unresolved: [], declarations: [] }],
+    },
+  };
+  let written = false;
+  api.inspectConfiguration = vi.fn(async () => (written ? added : fixture));
+  const plan = await api.planConfiguration({
+    inspection: "",
+    intent: { kind: "gitValue", occurrence: "", value: "" },
+  });
+  api.planConfiguration = vi
+    .fn()
+    .mockRejectedValueOnce("Invalid input: [host] first is already declared in config:1")
+    .mockRejectedValueOnce("Invalid input: [identityFile] Choose an existing key file")
+    .mockResolvedValue({
+      ...plan,
+      source: "C:/Users/sample/.ssh/config",
+      before: "Host first\n",
+      after: "Host first\n\nHost work alias\n    User git\n",
+      impacts: [],
+      warnings: ["Unresolved Match condition at config:9; no commands were executed"],
+      addedLines: { first: 3, last: 4 },
+    });
+  const apply = api.applyConfiguration;
+  api.applyConfiguration = vi.fn(async (id) => {
+    written = true;
+    return apply(id);
+  });
+  const undo = api.undoConfiguration;
+  api.undoConfiguration = vi.fn(async (id) => {
+    written = false;
+    return undo(id);
+  });
+  renderSsh(api);
+  await user.click(await screen.findByRole("button", { name: "Add host" }));
+  expect(screen.getByRole("heading", { name: "New host" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Host")).toHaveFocus();
+  expect(screen.getByLabelText(/^IdentitiesOnly/)).toBeChecked();
+  await user.type(screen.getByLabelText("Host"), "first");
+  await user.selectOptions(screen.getByLabelText("IdentityFile"), key);
+  expect(screen.queryByRole("option", { name: /gone/ })).not.toBeInTheDocument();
+
+  // A field's rule shows at that field, not in the page banner.
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^first is already declared in config:1$/);
+  expect(screen.getByLabelText("Host")).toHaveAttribute("aria-invalid", "true");
+  await user.type(screen.getByLabelText("Host"), "{Control>}a{/Control}work alias");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Choose an existing key file$/);
+  expect(screen.getByLabelText("IdentityFile")).toHaveAttribute("aria-invalid", "true");
+
+  // The typed values survive a trip to another sub-tab and a refresh.
+  await user.click(screen.getByRole("button", { name: "Keys" }));
+  expect(screen.queryByLabelText("Host")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await user.click(screen.getByRole("button", { name: "Hosts" }));
+  expect(screen.getByLabelText("Host")).toHaveValue("work alias");
+  expect(screen.getByLabelText("IdentityFile")).toHaveValue(key);
+
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  let dialog = await screen.findByRole("dialog", { name: "Review configuration change" });
+  expect(api.planConfiguration).toHaveBeenLastCalledWith({
+    inspection: "inspection-1",
+    intent: {
+      kind: "addSshHost", host: "work alias", hostName: "", user: "", port: "",
+      identityFile: key, identitiesOnly: true,
+    },
+  });
+  expect(within(dialog).getByText(/C:\/Users\/sample\/\.ssh\/config/)).toBeInTheDocument();
+  expect(within(dialog).getByText("After: lines 3–4 are added")).toBeInTheDocument();
+  expect([...dialog.querySelectorAll("ins")].map((line) => line.textContent)).toEqual([
+    "Host work alias",
+    "    User git",
+  ]);
+  expect(within(dialog).getByText(/Unresolved Match condition/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/does not prove that authentication succeeds/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(api.applyConfiguration).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Host")).toHaveValue("work alias");
+
+  // A write that fails keeps the typed values for another try.
+  vi.mocked(api.applyConfiguration).mockResolvedValueOnce({
+    status: "failed", readback: "unchanged", message: "The file is in use", operation: null,
+  });
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  dialog = await screen.findByRole("dialog", { name: "Review configuration change" });
+  await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+  expect(await screen.findByText("The file is in use")).toBeInTheDocument();
+  expect(screen.getByLabelText("Host")).toHaveValue("work alias");
+  // Only the field's own rule is shown at a field.
+  vi.mocked(api.planConfiguration).mockRejectedValueOnce("Invalid input: could not read [user] file");
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not read [user] file");
+  expect(screen.getByLabelText("User")).toHaveAttribute("aria-invalid", "false");
+
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  dialog = await screen.findByRole("dialog", { name: "Review configuration change" });
+  await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "work" })).toHaveAttribute("aria-pressed", "true"),
+  );
+  expect(screen.queryByRole("heading", { name: "New host" })).not.toBeInTheDocument();
+
+  // A refused Undo keeps the backend's cause on screen.
+  vi.mocked(api.undoConfiguration).mockRejectedValueOnce(
+    "Invalid input: Undo conflict: lines were added under the new Host block; nothing was written",
+  );
+  await user.click(screen.getByRole("button", { name: "Undo configuration change" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("lines were added under");
+  await user.click(screen.getByRole("button", { name: "Undo configuration change" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "first" })).toHaveAttribute("aria-pressed", "true"),
+  );
+});
+
+it("fills a new host from a remote or a service, keeping the key choice", async () => {
+  const user = userEvent.setup();
+  const api = fakeConfigurationApi();
+  const { fixture, key } = newHostFixture();
+  api.inspectConfiguration = vi.fn(async () => fixture);
+  renderSsh(api, { pickFile: vi.fn(async () => "D:/keys/other") });
+  await user.click(await screen.findByRole("button", { name: "Add host" }));
+  await user.click(screen.getByRole("button", { name: "Choose key file" }));
+  expect(screen.getByLabelText("IdentityFile")).toHaveValue("D:/keys/other");
+  await user.selectOptions(screen.getByLabelText("IdentityFile"), key);
+  await user.click(screen.getByLabelText(/^IdentitiesOnly/));
+  await user.type(screen.getByLabelText("HostName"), "typed.test");
+
+  const company = screen.getByRole("button", { name: "git.example.test · remote company, mirror" });
+  await user.click(company);
+  expect(company).toHaveAttribute("aria-pressed", "true");
+  const filled = (host: string, login: string, port: string) => {
+    expect(screen.getByLabelText("Host")).toHaveValue(host);
+    expect(screen.getByLabelText("HostName")).toHaveValue("");
+    expect(screen.getByLabelText("User")).toHaveValue(login);
+    expect(screen.getByLabelText("Port")).toHaveValue(port);
+    expect(screen.getByLabelText("IdentityFile")).toHaveValue(key);
+    expect(screen.getByLabelText(/^IdentitiesOnly/)).not.toBeChecked();
+  };
+  filled("git.example.test", "git", "2222");
+  await user.click(screen.getByRole("button", { name: "github.com · remote origin" }));
+  filled("github.com", "", "");
+  // The remote's own button replaces the fixed service for the same host.
+  expect(screen.queryByRole("button", { name: "GitHub" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Bitbucket" }));
+  filled("bitbucket.org", "git", "");
+  expect(screen.getByRole("button", { name: "GitLab · already configured" })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Add host" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Add host" }));
+  expect(screen.getByLabelText("Host")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "gitlab.com" }));
+  expect(screen.queryByRole("heading", { name: "New host" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "gitlab.com" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("turns Add host off with the reason the user config cannot take a block", async () => {
+  const api = fakeConfigurationApi();
+  const { fixture } = newHostFixture();
+  fixture.ssh.addHost.unavailable = "The SSH user config is read-only";
+  api.inspectConfiguration = vi.fn(async () => fixture);
+  renderSsh(api);
+  const button = await screen.findByRole("button", { name: "Add host" });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription("The SSH user config is read-only");
+  expect(screen.getByText("The SSH user config is read-only")).toBeVisible();
 });

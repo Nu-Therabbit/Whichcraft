@@ -123,6 +123,7 @@ export const CONFIGURATION_API_KEYS = [
   "configurationOperation",
   "acknowledgeConfigurationRecovery",
   "forgetConfigurationRepository",
+  "openConfigurationSource",
 ] as const;
 
 export const WHICHCRAFT_API_KEYS = [

@@ -50,7 +50,15 @@ export function configurationFixture(repository = "E:/repos/sample"): Configurat
       hosts: [],
       keys: [],
       diagnostics: [],
+      addHost: {
+        path: null,
+        unavailable: "Choose an SSH client to add a host",
+        revision: "",
+        configuredHosts: [],
+      },
+      remoteSuggestions: [],
     },
     operation: null,
+    elevated: false,
   };
 }

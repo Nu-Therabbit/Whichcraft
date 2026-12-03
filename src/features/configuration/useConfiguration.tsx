@@ -164,6 +164,15 @@ function useConfigurationController() {
       emit({ type: "error", error: String(error) });
     }
   }, [platform, state.draft, draft]);
+  const chooseIdentityFile = useCallback(async () => {
+    if (state.draft?.kind !== "addSshHost") return;
+    try {
+      const identityFile = await platform.pickFile();
+      if (identityFile) draft({ ...state.draft, identityFile });
+    } catch (error) {
+      emit({ type: "error", error: String(error) });
+    }
+  }, [platform, state.draft, draft]);
   const preview = useCallback(async () => {
     if (!state.view || !state.draft) return;
     const current = ++generation.current;
@@ -230,6 +239,18 @@ function useConfigurationController() {
     },
     [api, refresh, changeContext, state.context.repository],
   );
+  const openSource = useCallback(
+    async (source: string) => {
+      if (!state.view) return;
+      emit({ type: "openError", error: null });
+      try {
+        await api.openConfigurationSource(state.view.id, source);
+      } catch (error) {
+        emit({ type: "openError", error: { source, message: String(error) } });
+      }
+    },
+    [api, state.view],
+  );
   const dispatch = useCallback(
     (intent: ConfigurationUserIntent) => {
       switch (intent.type) {
@@ -254,6 +275,9 @@ function useConfigurationController() {
         case "chooseIncludeTarget":
           void chooseIncludeTarget();
           break;
+        case "chooseIdentityFile":
+          void chooseIdentityFile();
+          break;
         case "preview":
           void preview();
           break;
@@ -268,6 +292,9 @@ function useConfigurationController() {
           break;
         case "forget":
           void forget(intent.path);
+          break;
+        case "openSource":
+          void openSource(intent.source);
           break;
         case "closeReview":
           emit({ type: "plan", plan: null });
@@ -286,9 +313,11 @@ function useConfigurationController() {
       draft,
       chooseRuleFolder,
       chooseIncludeTarget,
+      chooseIdentityFile,
       preview,
       write,
       forget,
+      openSource,
     ],
   );
   return { state, dispatch };

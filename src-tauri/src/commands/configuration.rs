@@ -39,6 +39,13 @@ pub async fn configuration_acknowledge(id: String) -> Result<(), WhichcraftError
     background(move || configuration_app().acknowledge_recovery(&id)).await
 }
 #[tauri::command]
+pub async fn configuration_open_source(
+    inspection: String,
+    source: String,
+) -> Result<(), WhichcraftError> {
+    background(move || configuration_app().open_source(&inspection, &source)).await
+}
+#[tauri::command]
 pub async fn configuration_forget_repository(path: String) -> Result<(), WhichcraftError> {
     background(move || configuration_app().forget_repository(&path)).await
 }

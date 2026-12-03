@@ -2,8 +2,8 @@
 use crate::{
     error::WhichcraftError,
     whichcraft::{
-        domain::{configuration::*, configuration_document::*},
-        ports::configuration::*,
+        domain::{configuration::*, configuration_document::*, ssh_host},
+        ports::{configuration::*, process::ProcessSpec},
     },
 };
 use sha2::{Digest, Sha256};
@@ -257,6 +257,7 @@ impl ConfigurationApp {
             git,
             ssh,
             operation: self.operation()?,
+            elevated: self.io.elevated(),
         };
         let mut state = self
             .state
@@ -283,6 +284,47 @@ impl ConfigurationApp {
             },
         );
         Ok(view)
+    }
+    /// Opens one file of an inspection in Notepad. Only a source that inspection listed can be
+    /// named, and no editor setting from Git or the environment is consulted (ADR-0007).
+    pub fn open_source(&self, inspection: &str, source: &str) -> ConfigResult<()> {
+        let (path, environment) = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| problem("Configuration session unavailable"))?;
+            let inspection = state
+                .inspections
+                .get(inspection)
+                .ok_or_else(|| problem("Inspection expired; refresh"))?;
+            let document = inspection
+                .documents
+                .iter()
+                .find(|d| d.source.path == source)
+                .ok_or_else(|| problem("This file is not a source of the inspection"))?;
+            // Separators are normalised: Notepad reads a leading forward slash as a switch.
+            let path = Path::new(&document.source.path)
+                .components()
+                .collect::<PathBuf>();
+            (path, inspection.runtime.environment.clone())
+        };
+        // An editor started by an elevated app could save any file on the machine.
+        if self.io.elevated() {
+            return Err(problem(
+                "Open in editor is unavailable while Whichcraft runs as administrator",
+            ));
+        }
+        // Notepad offers to create a file it cannot find.
+        if !path.is_absolute() || !self.io.exists(&path) || self.io.directory(&path) {
+            return Err(problem("The file is no longer available; refresh"));
+        }
+        let system = self.io.system_directory()?;
+        self.io.start(&ProcessSpec {
+            program: system.join("notepad.exe").display().to_string(),
+            args: vec![path.display().to_string()],
+            env: environment,
+            cwd: system,
+        })
     }
     /// Asks Git which rules it loaded here. A temporary wrapper includes copies of every
     /// loaded root in native order; each rule points through its own marker before its target.
@@ -840,6 +882,17 @@ impl ConfigurationApp {
                 ));
             }
         }
+        let rewrites = occurrences
+            .iter()
+            .filter(|o| o.key.starts_with("url.") && o.key.ends_with(".insteadof"))
+            .map(|o| o.value.as_str())
+            .collect::<Vec<_>>();
+        let rewritten_remotes = occurrences
+            .iter()
+            .filter(|o| o.key.starts_with("remote.") && o.key.ends_with(".url"))
+            .filter(|o| rewrites.iter().any(|prefix| o.value.starts_with(prefix)))
+            .map(|o| o.id.clone())
+            .collect();
         let mut result = GitInspection {
             executable: executable.into(),
             version: version.stdout.trim().into(),
@@ -854,6 +907,7 @@ impl ConfigurationApp {
             rules,
             diagnostics,
             trust_command,
+            rewritten_remotes,
         };
         sanitize_git(&mut result);
         Ok(result)

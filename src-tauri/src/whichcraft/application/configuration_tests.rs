@@ -1,5 +1,5 @@
 use super::configuration::ConfigurationApp;
-use crate::whichcraft::ports::configuration::*;
+use crate::whichcraft::ports::{configuration::*, process::ProcessSpec};
 use crate::whichcraft::{adapters::configuration::NativeConfigurationIo, domain::configuration::*};
 use std::{collections::HashMap, fs, path::Path};
 
@@ -841,6 +841,10 @@ struct Faults {
     completion_journal: bool,
     /// A file name whose whole content must never be read.
     unreadable: Option<String>,
+    elevated: bool,
+    start_fails: bool,
+    /// Every program the app asked to start.
+    started: Vec<ProcessSpec>,
 }
 struct FaultIo {
     native: NativeConfigurationIo,
@@ -949,6 +953,20 @@ impl ConfigurationIo for FaultIo {
         }
         drop(faults);
         self.native.save_operation(bytes)
+    }
+    fn elevated(&self) -> bool {
+        self.faults.lock().unwrap().elevated
+    }
+    fn system_directory(&self) -> ConfigResult<std::path::PathBuf> {
+        self.native.system_directory()
+    }
+    fn start(&self, spec: &ProcessSpec) -> ConfigResult<()> {
+        let mut faults = self.faults.lock().unwrap();
+        if faults.start_fails {
+            return Err(super::configuration::problem("Injected start failure"));
+        }
+        faults.started.push(spec.clone());
+        Ok(())
     }
 }
 
@@ -1902,4 +1920,747 @@ fn configuration_api_reports_written_file_when_completion_journal_fails() {
     assert_eq!(recovery.recovery.as_deref(), Some("after"));
     restarted.acknowledge_recovery(&recovery.id).unwrap();
     restarted.undo(&recovery.id).unwrap();
+}
+
+#[test]
+fn configuration_api_opens_only_an_inspected_source_in_notepad_from_system32() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.root.path().join(".ssh/ไฟล์รวม")).unwrap();
+    f.file(
+        ".ssh/config",
+        "Include ไฟล์รวม/work.conf\nHost alpha\n User git\n",
+    );
+    f.file(".ssh/ไฟล์รวม/work.conf", "\n\nHost beta alpha\n User git\n");
+    f.file("elsewhere", "Host elsewhere\n");
+    f.file("global", "[core]\neditor = never-run-this\n");
+    let faults = std::sync::Arc::new(std::sync::Mutex::new(Faults::default()));
+    let app = ConfigurationApp::new(Box::new(FaultIo {
+        native: f.io.clone(),
+        faults: faults.clone(),
+    }));
+    let repo = f.repo("repo");
+    fs::write(
+        Path::new(&repo).join(".git/config"),
+        "[core]\nrepositoryformatversion = 0\n[remote \"origin\"]\nurl = git@remoteonly.test:a/b.git\n",
+    )
+    .unwrap();
+    let view = app.inspect(&f.context(repo)).unwrap();
+    assert!(!view.elevated);
+    let included = view
+        .ssh
+        .sources
+        .iter()
+        .find(|s| s.path.ends_with("work.conf"))
+        .unwrap()
+        .path
+        .clone();
+    let main = f.root.path().join(".ssh").join("config");
+    let alpha = view.ssh.hosts.iter().find(|h| h.name == "alpha").unwrap();
+    assert_eq!(
+        alpha
+            .declarations
+            .iter()
+            .map(|d| (Path::new(&d.source), d.line))
+            .collect::<Vec<_>>(),
+        [(main.as_path(), 2), (Path::new(&included), 3)]
+    );
+    assert!(view
+        .ssh
+        .hosts
+        .iter()
+        .find(|h| h.name == "remoteonly.test")
+        .unwrap()
+        .declarations
+        .is_empty());
+
+    app.open_source(&view.id, &included).unwrap();
+    let started = faults.lock().unwrap().started.clone();
+    let system = f.io.system_directory().unwrap();
+    assert!(system.join("notepad.exe").is_file(), "{}", system.display());
+    assert_eq!(
+        started[0].program,
+        system.join("notepad.exe").display().to_string()
+    );
+    assert_eq!(
+        started[0].args,
+        [Path::new(&included)
+            .components()
+            .collect::<std::path::PathBuf>()
+            .display()
+            .to_string()]
+    );
+
+    for source in [
+        f.root.path().join("elsewhere").display().to_string(),
+        format!("{included} "),
+    ] {
+        assert!(app.open_source(&view.id, &source).is_err(), "{source}");
+    }
+    assert!(app.open_source("inspection-unknown", &included).is_err());
+    faults.lock().unwrap().elevated = true;
+    let error = app.open_source(&view.id, &included).unwrap_err();
+    assert!(error.to_string().contains("administrator"), "{error}");
+    faults.lock().unwrap().elevated = false;
+    assert_eq!(faults.lock().unwrap().started.len(), 1);
+
+    faults.lock().unwrap().start_fails = true;
+    assert!(app.open_source(&view.id, &included).is_err());
+    faults.lock().unwrap().start_fails = false;
+    fs::remove_file(&included).unwrap();
+    assert!(app.open_source(&view.id, &included).is_err());
+    assert_eq!(faults.lock().unwrap().started.len(), 1);
+}
+
+/// A fixture whose SSH client reads `.ssh/config`, with one key to point a new host at.
+fn ssh_fixture(config: &str) -> Fixture {
+    let f = Fixture::new();
+    fs::create_dir(f.root.path().join(".ssh")).unwrap();
+    f.file(".ssh/config", config);
+    f.file(".ssh/id_new", "not read");
+    f
+}
+
+#[derive(Clone)]
+struct Form {
+    host: &'static str,
+    host_name: &'static str,
+    user: &'static str,
+    port: &'static str,
+    identity_file: &'static str,
+}
+impl Default for Form {
+    fn default() -> Self {
+        Self {
+            host: "new",
+            host_name: "",
+            user: "git",
+            port: "",
+            identity_file: "~/.ssh/id_new",
+        }
+    }
+}
+fn add_host(
+    app: &ConfigurationApp,
+    context: &ConfigurationContext,
+    form: Form,
+) -> ConfigResult<ConfigurationPlan> {
+    let view = app.inspect(context).unwrap();
+    app.plan(&ConfigurationPlanRequest {
+        inspection: view.id,
+        intent: ConfigurationIntent::AddSshHost {
+            host: form.host.into(),
+            host_name: form.host_name.into(),
+            user: form.user.into(),
+            port: form.port.into(),
+            identity_file: form.identity_file.into(),
+            identities_only: true,
+        },
+    })
+}
+const NEW_BLOCK: &str =
+    "Host new\n    User git\n    IdentityFile \"~/.ssh/id_new\"\n    IdentitiesOnly yes\n";
+
+#[test]
+fn configuration_api_adds_a_host_before_the_first_wildcard_or_match_and_undoes_it_exactly() {
+    let block = NEW_BLOCK;
+    let crlf = block.replace('\n', "\r\n");
+    let cases = [
+        ("", block.to_owned()),
+        ("User admin\n", format!("User admin\n\n{block}")),
+        ("Host a\n    User x", format!("Host a\n    User x\n\n{block}")),
+        ("Host a !b\n\n", format!("Host a !b\n\n{block}")),
+        (
+            "Host a\n    User x\n\n# Defaults\n  # for every host\nHost *\n    User deploy\n",
+            format!("Host a\n    User x\n\n{block}\n# Defaults\n  # for every host\nHost *\n    User deploy\n"),
+        ),
+        (
+            "Host a\n    User x\nMatch exec \"never\"\n    User y\n",
+            format!("Host a\n    User x\n\n{block}\nMatch exec \"never\"\n    User y\n"),
+        ),
+        (
+            "# loose\n\nHost web?\n    User y\n",
+            format!("# loose\n\n{block}\nHost web?\n    User y\n"),
+        ),
+        (
+            "\u{feff}# top\r\nHost *\r\n    Port 22\r\n",
+            format!("\u{feff}{crlf}\r\n# top\r\nHost *\r\n    Port 22\r\n"),
+        ),
+        (
+            "\u{feff}Host a\r\n    User x",
+            format!("\u{feff}Host a\r\n    User x\r\n\r\n{crlf}"),
+        ),
+    ];
+    for (original, expected) in cases {
+        let f = ssh_fixture(original);
+        let context = ConfigurationContext::default();
+        let plan = add_host(&f.app, &context, Form::default()).unwrap();
+        let path = f.root.path().join(".ssh/config");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(plan.source, path.display().to_string());
+        assert_eq!(plan.before, original);
+        assert_eq!(plan.after, expected, "{original:?}");
+        let lines = plan.added_lines.unwrap();
+        let after = plan.after.lines().collect::<Vec<_>>();
+        assert!(after[lines.first - 1].ends_with("Host new"), "{original:?}");
+        assert_eq!(after[lines.last - 1].trim(), "IdentitiesOnly yes");
+        let written = f.app.apply(&plan.id).unwrap();
+        assert_eq!(written.status, "written", "{written:?}");
+        assert_eq!(written.readback, "verified");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            expected.as_bytes(),
+            "{original:?}"
+        );
+        let view = f.app.inspect(&context).unwrap();
+        let added = view.ssh.hosts.iter().find(|h| h.name == "new").unwrap();
+        assert_eq!(added.declarations[0].line, lines.first);
+        // Undo survives a restart.
+        let restarted = ConfigurationApp::new(Box::new(f.io.clone()));
+        let undone = restarted.undo(&written.operation.unwrap().id).unwrap();
+        assert_eq!(undone.status, "restored", "{undone:?}");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            original.as_bytes(),
+            "{original:?}"
+        );
+    }
+}
+
+#[test]
+fn configuration_api_writes_every_field_of_a_new_host() {
+    let f = ssh_fixture("");
+    let plan = add_host(
+        &f.app,
+        &ConfigurationContext::default(),
+        Form {
+            host: "  one   two ",
+            host_name: " real.example.test ",
+            user: r"domain\someone",
+            port: "2222",
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        plan.after,
+        "Host one two\n    HostName real.example.test\n    User domain\\someone\n    Port 2222\n    IdentityFile \"~/.ssh/id_new\"\n    IdentitiesOnly yes\n"
+    );
+    // A network path keeps both of its leading separators once OpenSSH unquotes it.
+    let share = crate::whichcraft::domain::ssh_host::validate(
+        &crate::whichcraft::domain::ssh_host::HostForm {
+            host: "share",
+            host_name: "",
+            user: "",
+            port: "",
+            identity_file: r"\\server\keys\id",
+            identities_only: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        share.lines()[1..],
+        [
+            "    IdentityFile \"//server/keys/id\"",
+            "    IdentitiesOnly no"
+        ]
+    );
+}
+
+#[test]
+fn configuration_api_refuses_values_a_new_host_cannot_hold() {
+    let f = ssh_fixture("Host a\n");
+    let app = ConfigurationApp::new(Box::new(FaultIo {
+        native: f.io.clone(),
+        faults: std::sync::Arc::new(std::sync::Mutex::new(Faults {
+            unreadable: Some("id_new".into()),
+            ..Default::default()
+        })),
+    }));
+    let context = ConfigurationContext::default();
+    let base = Form::default;
+    let mut cases = vec![];
+    for host in [
+        "", "   ", "a*", "a?", "!a", "a\"b", "#a", "ok #b", "a\nb", "a\0", "a'b", "x x",
+    ] {
+        cases.push(("host", Form { host, ..base() }));
+    }
+    for host_name in ["a b", "#x", "x\"", "x\n", "x\0", "x'"] {
+        cases.push((
+            "hostName",
+            Form {
+                host_name,
+                ..base()
+            },
+        ));
+    }
+    for user in ["a b", "#x", "a#b", "x\r\ny", "\"x\"", r"corp\\someone"] {
+        cases.push(("user", Form { user, ..base() }));
+    }
+    for port in ["0", "65536", "22a", "-1", "+22", "2 2"] {
+        cases.push(("port", Form { port, ..base() }));
+    }
+    for identity_file in [
+        "",
+        "~/.ssh/missing",
+        ".ssh/id_new",
+        "~/.ssh",
+        "~/.ssh/%h",
+        "${HOME}/.ssh/id_new",
+        "~/.ssh/id_new\"",
+        "#key",
+        "~/.ssh/id_new\n",
+        r"~/.ssh\\id_new",
+        r"~/.ssh\'id_new",
+    ] {
+        cases.push((
+            "identityFile",
+            Form {
+                identity_file,
+                ..base()
+            },
+        ));
+    }
+    for (field, form) in cases {
+        let typed = [
+            form.host,
+            form.host_name,
+            form.user,
+            form.port,
+            form.identity_file,
+        ];
+        let error = add_host(&app, &context, form.clone())
+            .expect_err(&format!("{typed:?}"))
+            .to_string();
+        assert!(
+            error.starts_with(&format!("Invalid input: [{field}] ")),
+            "{typed:?}: {error}"
+        );
+    }
+    // The key is checked for presence without ever being read.
+    add_host(&app, &context, base()).unwrap();
+}
+
+#[test]
+fn configuration_api_refuses_a_host_name_any_file_already_declares() {
+    let f = ssh_fixture("Include more.conf\nHost bitbucket.org ssh.bitbucket.org\n");
+    f.file(".ssh/more.conf", "\nHost included\n");
+    let repo = f.repo("repo");
+    fs::write(
+        Path::new(&repo).join(".git/config"),
+        "[core]\nrepositoryformatversion = 0\n[remote \"origin\"]\nurl = git@github.com:a/b.git\n",
+    )
+    .unwrap();
+    let context = f.context(repo);
+    for (host, file, line) in [
+        ("new ssh.bitbucket.org", "config", 2),
+        ("included", "more.conf", 2),
+    ] {
+        let error = add_host(
+            &f.app,
+            &context,
+            Form {
+                host,
+                ..Default::default()
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        let name = host.split_whitespace().last().unwrap();
+        assert!(
+            error.contains(&format!("[host] {name} is already declared in ")),
+            "{error}"
+        );
+        assert!(error.ends_with(&format!("{file}:{line}")), "{error}");
+    }
+    // A name only a remote uses is listed as a host, yet no Host line declares it; and OpenSSH
+    // tells spellings apart.
+    for host in ["github.com", "Bitbucket.org"] {
+        add_host(
+            &f.app,
+            &context,
+            Form {
+                host,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn configuration_api_turns_add_host_off_without_a_writable_user_config() {
+    let context = ConfigurationContext::default();
+    let refused = |f: &Fixture, reason: &str| {
+        let view = f.app.inspect(&context).unwrap();
+        let unavailable = view.ssh.add_host.unavailable.unwrap();
+        assert!(unavailable.contains(reason), "{unavailable}");
+        let error = add_host(&f.app, &context, Form::default()).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    };
+    let missing = Fixture::new();
+    refused(&missing, "does not exist");
+    assert!(!missing.root.path().join(".ssh").exists());
+
+    let encoded = ssh_fixture("");
+    fs::write(
+        encoded.root.path().join(".ssh/config"),
+        [0xff, 0xfe, b'H', 0],
+    )
+    .unwrap();
+    refused(&encoded, "unsupported encoding or syntax");
+
+    let protected = ssh_fixture("Host a\n");
+    let path = protected.root.path().join(".ssh/config");
+    let mut permissions = fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&path, permissions.clone()).unwrap();
+    refused(&protected, "read-only");
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&path, permissions).unwrap();
+    let view = protected.app.inspect(&context).unwrap();
+    assert_eq!(view.ssh.add_host.unavailable, None);
+    assert_eq!(view.ssh.add_host.path.as_deref(), path.to_str());
+}
+
+#[test]
+fn configuration_api_refuses_a_stale_new_host_plan() {
+    let f = ssh_fixture("Include more.conf\n");
+    f.file(".ssh/more.conf", "Host a\n");
+    let context = ConfigurationContext::default();
+    for changed in [".ssh/config", ".ssh/more.conf"] {
+        let plan = add_host(&f.app, &context, Form::default()).unwrap();
+        let before = fs::read_to_string(f.root.path().join(changed)).unwrap();
+        f.file(changed, &format!("{before}# external\n"));
+        assert!(f.app.apply(&plan.id).is_err(), "{changed}");
+        assert!(!fs::read_to_string(f.root.path().join(".ssh/config"))
+            .unwrap()
+            .contains("Host new"));
+        assert!(f.app.operation().unwrap().is_none());
+    }
+}
+
+#[test]
+fn configuration_api_stops_undo_when_removing_the_new_host_would_move_or_lose_lines() {
+    let f = ssh_fixture("Host a\n    User x\n");
+    let context = ConfigurationContext::default();
+    let plan = add_host(&f.app, &context, Form::default()).unwrap();
+    let operation = f.app.apply(&plan.id).unwrap().operation.unwrap().id;
+    let path = f.root.path().join(".ssh/config");
+    let applied = fs::read_to_string(&path).unwrap();
+    for (external, cause) in [
+        (
+            format!("{applied}    ForwardAgent yes\n"),
+            "lines were added under",
+        ),
+        (
+            format!("{applied}\n# note\nInclude other\n"),
+            "lines were added under",
+        ),
+        (
+            applied.replace("User git", "User other"),
+            "changed or removed",
+        ),
+        (
+            applied.replace("yes\n", "yes # kept\n"),
+            "changed or removed",
+        ),
+        (format!("{applied}{NEW_BLOCK}"), "more than once"),
+    ] {
+        fs::write(&path, &external).unwrap();
+        let error = f.app.undo(&operation).unwrap_err().to_string();
+        assert!(
+            error.contains("Undo conflict") && error.contains(cause),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+        assert_eq!(f.app.operation().unwrap().unwrap().status, "applied");
+    }
+    // Blocks and comments another program added afterwards stay.
+    let later = "\n# later\nHost later\n    User z\n";
+    fs::write(&path, format!("# first\n{applied}{later}")).unwrap();
+    assert_eq!(f.app.undo(&operation).unwrap().status, "restored");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("# first\nHost a\n    User x\n{later}")
+    );
+}
+
+#[test]
+fn configuration_api_warns_where_a_new_host_would_not_decide_its_own_values() {
+    let f = ssh_fixture(
+        "User admin\nIdentityFile ~/.ssh/global_key\nInclude more.conf\nIdentitiesOnly no\nMatch exec \"echo unsafe > sentinel\"\n    Port 1\nHost *\n    HostName later.test\n    IdentityFile ~/.ssh/later\n",
+    );
+    // OpenSSH ends an included file's Host line with the file, so the lines after it stay global.
+    f.file(
+        ".ssh/more.conf",
+        "Host ne*\n    Port 2200\nHost NEW\n    HostName other.test\n",
+    );
+    let plan = add_host(&f.app, &ConfigurationContext::default(), Form::default()).unwrap();
+    let warnings = plan.warnings.join("\n");
+    for expected in [
+        "User in the new block will have no effect for new: ",
+        "config:1 sets User admin first",
+        "Port already has a value for new: ",
+        "more.conf:2 sets Port 2200 first",
+        "IdentitiesOnly in the new block will have no effect for new: ",
+        "IdentityFile ~/.ssh/global_key from ",
+        "is tried before the new key for new",
+        "Unresolved Match condition at ",
+    ] {
+        assert!(
+            warnings.contains(expected),
+            "missing {expected}:\n{warnings}"
+        );
+    }
+    for absent in ["HostName", "~/.ssh/later", "-i", "-F "] {
+        assert!(
+            !warnings.contains(absent),
+            "unexpected {absent}:\n{warnings}"
+        );
+    }
+    assert_eq!(plan.warnings.len(), 5, "{warnings}");
+    assert!(!f.root.path().join("sentinel").exists());
+
+    let quiet = ssh_fixture("Host other\n    User x\n    IdentityFile ~/.ssh/other\n");
+    let plan = add_host(
+        &quiet.app,
+        &ConfigurationContext::default(),
+        Form::default(),
+    )
+    .unwrap();
+    assert_eq!(plan.warnings, Vec::<String>::new());
+}
+
+#[test]
+fn configuration_api_adds_a_host_to_the_clients_own_config_when_a_repository_command_overrides_it()
+{
+    let f = ssh_fixture("Host mine\n");
+    f.file("other.conf", "Host elsewhere\n");
+    f.file(".ssh/id_old", "not read");
+    let repo = f.repo("repo");
+    fs::write(
+        Path::new(&repo).join(".git/config"),
+        "[core]\nrepositoryformatversion = 0\nsshCommand = ssh -F ~/other.conf -i ~/.ssh/id_old\n",
+    )
+    .unwrap();
+    let context = f.context(repo);
+    let view = f.app.inspect(&context).unwrap();
+    let path = f.root.path().join(".ssh/config");
+    assert!(view.ssh.sources.iter().all(|s| Path::new(&s.path) != path));
+    assert_eq!(view.ssh.add_host.path.as_deref(), path.to_str());
+    assert_eq!(view.ssh.add_host.configured_hosts, ["mine", "elsewhere"]);
+    for host in ["mine", "elsewhere"] {
+        assert!(add_host(
+            &f.app,
+            &context,
+            Form {
+                host,
+                ..Default::default()
+            }
+        )
+        .is_err());
+    }
+    let plan = add_host(&f.app, &context, Form::default()).unwrap();
+    assert!(
+        plan.warnings
+            .iter()
+            .any(|w| w.starts_with("The selected repository's SSH command sets -i and -F (")),
+        "{:?}",
+        plan.warnings
+    );
+    f.file(".ssh/config", "Host mine\n# external\n");
+    assert!(f.app.apply(&plan.id).is_err());
+    let plan = add_host(&f.app, &context, Form::default()).unwrap();
+    let written = f.app.apply(&plan.id).unwrap();
+    assert_eq!(written.readback, "verified", "{written:?}");
+    assert!(fs::read_to_string(&path).unwrap().contains("Host new"));
+    assert_eq!(
+        fs::read_to_string(f.root.path().join("other.conf")).unwrap(),
+        "Host elsewhere\n"
+    );
+    f.app.undo(&written.operation.unwrap().id).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Host mine\n# external\n"
+    );
+}
+
+#[test]
+fn configuration_api_suggests_the_ssh_hosts_remotes_use_that_no_host_line_names() {
+    let f = ssh_fixture("Host declared.test\n");
+    f.file(
+        "global",
+        "[url \"git@rewritten.test:\"]\ninsteadOf = gh:\n[url \"https://user:hidden-password@private.test/\"]\ninsteadOf = secret:\n[url \"git@pushed.test:\"]\npushInsteadOf = pushed:\n",
+    );
+    let repo = f.repo("repo");
+    let remotes = [
+        ("origin", "git@GitHub.com:org/repo.git"),
+        ("company", "ssh://git@git.example.test:2222/team/app.git"),
+        ("plus", "git+ssh://plus.test/app.git"),
+        ("minus", "ssh+git://alias.test/app.git"),
+        // Only `ssh://` keeps its user name through redaction.
+        ("redacted", "ssh+git://other@redacted.test/app.git"),
+        ("web", "https://web.test/app.git"),
+        ("daemon", "git://daemon.test/app.git"),
+        ("file", "file:///srv/app.git"),
+        ("drive", "C:/repos/app.git"),
+        ("folder", "../repos:old/app.git"),
+        ("helper", "hg::https://helper.test/app"),
+        ("six", "ssh://git@[::1]/app.git"),
+        ("scpsix", "git@[fe80::1]:app.git"),
+        ("password", "ssh://git:hidden@password.test/app.git"),
+        ("rewritten", "gh:org/repo"),
+        ("private", "secret:org/repo"),
+        ("pushed", "pushed:org/repo"),
+        ("declared", "git@declared.test:org/repo"),
+        ("first", "alice@shared.test:one.git"),
+        ("second", "ssh://bob@shared.test/two.git"),
+        ("third", "ssh://git@ports.test:22/one.git"),
+        ("fourth", "ssh://git@ports.test:23/two.git"),
+    ];
+    let mut config = String::from("[core]\nrepositoryformatversion = 0\n");
+    for (name, url) in remotes {
+        config.push_str(&format!("[remote \"{name}\"]\nurl = {url}\n"));
+    }
+    config.push_str(
+        "[remote \"origin\"]\nurl = git@second-url.test:org/repo.git\npushurl = git@push-only.test:org/repo.git\n",
+    );
+    fs::write(Path::new(&repo).join(".git/config"), config).unwrap();
+    let view = f.app.inspect(&f.context(repo)).unwrap();
+    let found = view
+        .ssh
+        .remote_suggestions
+        .iter()
+        .map(|s| {
+            (
+                s.host.as_str(),
+                s.user.as_deref(),
+                s.port,
+                s.remotes.join(","),
+            )
+        })
+        .collect::<Vec<_>>();
+    let one = |name: &str| name.to_owned();
+    assert_eq!(
+        found,
+        [
+            ("GitHub.com", Some("git"), None, one("origin")),
+            ("git.example.test", Some("git"), Some(2222), one("company")),
+            ("plus.test", None, None, one("plus")),
+            ("alias.test", None, None, one("minus")),
+            ("pushed", None, None, one("pushed")),
+            ("shared.test", None, None, one("first,second")),
+            ("ports.test", Some("git"), None, one("third,fourth")),
+            ("second-url.test", Some("git"), None, one("origin")),
+        ]
+    );
+    // The host list still names every remote's host, whatever the transport.
+    for host in ["web.test", "daemon.test", "declared.test", "gh"] {
+        assert!(view.ssh.hosts.iter().any(|h| h.name == host), "{host}");
+    }
+}
+
+/// Native OpenSSH reading the fixture's files, which it only does when they are owner-only.
+fn native_ssh(f: &Fixture, owned: &[&str]) -> impl Fn(&str) -> HashMap<String, String> {
+    let runtime = f.io.runtime().unwrap();
+    let io = f.io.clone();
+    let root = f.root.path().to_path_buf();
+    let run = move |exe: &str, args: &[String]| {
+        let output = io.run(exe, args, &runtime.environment, &root).unwrap();
+        assert!(output.success, "{exe} {args:?}: {}", output.stderr);
+        output.stdout
+    };
+    let first = |text: String| text.lines().next().unwrap().to_owned();
+    let ssh = first(run("where.exe", &["ssh.exe".into()]));
+    // By full path: a shell such as Git Bash puts GNU whoami, which has no /user, first on PATH.
+    let whoami = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/whoami.exe");
+    let who = run(
+        &whoami.display().to_string(),
+        &["/user".into(), "/fo".into(), "csv".into(), "/nh".into()],
+    );
+    let sid = who
+        .trim()
+        .split(',')
+        .next_back()
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    for file in owned {
+        run(
+            "icacls.exe",
+            &[
+                f.root.path().join(file).display().to_string(),
+                "/inheritance:r".into(),
+                "/grant:r".into(),
+                format!("*{sid}:(F)"),
+            ],
+        );
+    }
+    let config = f.root.path().join(".ssh/config").display().to_string();
+    move |destination: &str| {
+        run(
+            &ssh,
+            &["-G".into(), "-F".into(), config.clone(), destination.into()],
+        )
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .rev()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
+    }
+}
+
+#[test]
+fn configuration_api_new_host_is_read_by_native_openssh_as_previewed() {
+    let f = ssh_fixture("");
+    let include = f
+        .root
+        .path()
+        .join(".ssh/more.conf")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    f.file(
+        ".ssh/config",
+        &format!("Include {include}\nUser admin\nHost *\n    Port 2222\n"),
+    );
+    f.file(".ssh/more.conf", "Host unrelated\n    Port 1\n");
+    let oracle = native_ssh(&f, &[".ssh/config", ".ssh/more.conf"]);
+    let context = ConfigurationContext::default();
+    let plan = add_host(
+        &f.app,
+        &context,
+        Form {
+            host: "MixedCase.test",
+            host_name: "Real.Example.test",
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        plan.warnings.iter().any(|w| w.contains("User admin first")),
+        "{:?}",
+        plan.warnings
+    );
+    let written = f.app.apply(&plan.id).unwrap();
+    assert_eq!(written.readback, "verified", "{written:?}");
+    let added = oracle("MixedCase.test");
+    for (key, value) in [
+        ("hostname", "real.example.test"),
+        ("user", "admin"),
+        ("port", "2222"),
+        ("identityfile", "~/.ssh/id_new"),
+        ("identitiesonly", "yes"),
+    ] {
+        assert_eq!(added[key], value, "{key}");
+    }
+    // A destination is matched against Host lines as typed; only the HostName it becomes is
+    // lower-cased. So a suggestion keeps the spelling the remote uses.
+    let other_spelling = oracle("mixedcase.test");
+    assert_eq!(other_spelling["hostname"], "mixedcase.test");
+    assert_eq!(other_spelling["identitiesonly"], "no");
+    assert_eq!(oracle("Unlisted.Test")["hostname"], "unlisted.test");
+    f.app.undo(&written.operation.unwrap().id).unwrap();
+    assert_eq!(oracle("MixedCase.test")["hostname"], "mixedcase.test");
 }

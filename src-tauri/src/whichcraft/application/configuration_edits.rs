@@ -1,4 +1,5 @@
 use super::*;
+use crate::whichcraft::domain::ssh_host::{HostForm, InsertedBlock};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone)]
@@ -45,6 +46,9 @@ struct Patch {
     left: String,
     right: String,
     selector: Option<EditSelector>,
+    /// Set for an added `Host` block, which Undo locates as a block rather than as a value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    block: Option<InsertedBlock>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct EditSelector {
@@ -154,6 +158,25 @@ impl ConfigurationApp {
             .cloned()
             .ok_or_else(|| problem("Inspection expired; refresh"))?;
         self.check_inspection(&inspection)?;
+        if let ConfigurationIntent::AddSshHost {
+            host,
+            host_name,
+            user,
+            port,
+            identity_file,
+            identities_only,
+        } = &request.intent
+        {
+            let form = HostForm {
+                host,
+                host_name,
+                user,
+                port,
+                identity_file,
+                identities_only: *identities_only,
+            };
+            return self.plan_ssh_host(inspection, &form);
+        }
         if let ConfigurationIntent::IncludeRule {
             rule,
             source,
@@ -185,7 +208,9 @@ impl ConfigurationApp {
                     .ok_or_else(|| problem("IdentityFile is not editable"))?;
                 (o.source.clone(), o.line, value.clone(), true)
             }
-            ConfigurationIntent::IncludeRule { .. } => unreachable!(),
+            ConfigurationIntent::IncludeRule { .. } | ConfigurationIntent::AddSshHost { .. } => {
+                unreachable!()
+            }
         };
         if value.contains(['\0', '\r', '\n']) || value.is_empty() {
             return Err(problem("Enter a nonempty single-line value"));
@@ -234,15 +259,8 @@ impl ConfigurationApp {
                 &mut coverage,
             )?
         };
-        let view=ConfigurationPlan {id:self.id("plan"),source,scope:doc.source.scope.clone(),before:redact_source(text,ssh),after:redact_source(&candidate,ssh),impacts,warnings:vec!["Only the current and recent repositories are covered. Other repositories may be affected.".into()]};
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| problem("Configuration session unavailable"))?;
-        if state.plans.len() >= 20 {
-            state.plans.clear();
-        }
-        state.plans.insert(
+        let view=ConfigurationPlan {id:self.id("plan"),source,scope:doc.source.scope.clone(),before:redact_source(text,ssh),after:redact_source(&candidate,ssh),impacts,warnings:vec!["Only the current and recent repositories are covered. Other repositories may be affected.".into()],added_lines:None};
+        self.remember(
             view.id.clone(),
             PendingPlan {
                 impacts: view.impacts.clone(),
@@ -252,7 +270,139 @@ impl ConfigurationApp {
                 candidate: candidate.into_bytes(),
                 edits,
             },
-        );
+        )?;
+        Ok(view)
+    }
+    fn remember(&self, id: String, plan: PendingPlan) -> ConfigResult<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| problem("Configuration session unavailable"))?;
+        if state.plans.len() >= 20 {
+            state.plans.clear();
+        }
+        state.plans.insert(id, plan);
+        Ok(())
+    }
+    /// A new `Host` block in the selected client's user configuration. Nothing runs and no server
+    /// is contacted: the warnings come from reading the files.
+    fn plan_ssh_host(
+        &self,
+        mut inspection: Inspection,
+        form: &HostForm<'_>,
+    ) -> ConfigResult<ConfigurationPlan> {
+        if let Some(reason) = &inspection.view.ssh.add_host.unavailable {
+            return Err(problem(reason.clone()));
+        }
+        let client = inspection
+            .runtime
+            .ssh_clients
+            .iter()
+            .find(|c| Some(&c.executable.path) == inspection.view.ssh.client.as_ref())
+            .cloned()
+            .ok_or_else(|| problem("Choose an SSH client"))?;
+        let runtime = ssh::client_runtime(&inspection.runtime, &client);
+        let mut tree = self.client_documents(&client, &runtime)?;
+        let host = ssh_host::validate(form).map_err(|e| problem(e.to_string()))?;
+        let identity_problem = |message: &str| problem(format!("[identityFile] {message}"));
+        let written = &host.identity_file;
+        let from_home = written.starts_with("~/") || written.starts_with("~\\");
+        // A relative path would depend on the folder ssh happens to run in.
+        if !from_home && !Path::new(written).is_absolute() {
+            return Err(identity_problem("Use a full path, or one starting with ~/"));
+        }
+        let identity = resolve_path(written, &client.user_config, &runtime.environment);
+        // Only the file's presence is checked; a private key is never opened.
+        if !self.io.exists(&identity) || self.io.directory(&identity) {
+            return Err(identity_problem("Choose an existing key file"));
+        }
+        let declared = tree
+            .iter()
+            .chain(inspection.documents.iter().filter(|d| d.ssh))
+            .find_map(|document| {
+                document
+                    .syntax
+                    .directives
+                    .iter()
+                    .filter(|d| d.key == "host")
+                    .find_map(|d| {
+                        let name = ssh::words(&d.value)
+                            .into_iter()
+                            .find(|word| host.names.contains(word))?;
+                        Some((name, document.source.path.clone(), d.line))
+                    })
+            });
+        if let Some((name, source, line)) = declared {
+            return Err(problem(format!(
+                "[host] {name} is already declared in {source}:{line}"
+            )));
+        }
+        let path = source_path(&client.user_config);
+        let index = tree
+            .iter()
+            .position(|d| d.source.path == path && d.source.writable)
+            .ok_or_else(|| problem("The SSH user config is not writable"))?;
+        let original = tree[index].clone();
+        let text =
+            std::str::from_utf8(&original.bytes).map_err(|_| problem("Unsupported encoding"))?;
+        let insertion = ssh_host::insert_block(text, &host.lines());
+        let syntax = parse_document(&insertion.text, true);
+        if !syntax.editable {
+            return Err(problem("The new block produces unsupported SSH syntax"));
+        }
+        let added = ConfigurationLines {
+            first: insertion.first_line,
+            last: insertion.last_line,
+        };
+        tree[index].syntax = syntax;
+        tree[index].bytes = insertion.text.clone().into_bytes();
+        let mut warnings = self.new_host_warnings(&client, &runtime, &tree, &host, &added)?;
+        warnings.extend(command_override(&inspection));
+        tree[index] = original.clone();
+        // Apply rechecks every file the warnings were read from, including those a -F command
+        // keeps out of the inspection.
+        for document in tree {
+            if !inspection
+                .documents
+                .iter()
+                .any(|d| d.ssh && d.source.path == document.source.path)
+            {
+                inspection.documents.push(document);
+            }
+        }
+        let document = inspection
+            .documents
+            .iter()
+            .position(|d| d.ssh && d.source.path == path && d.bytes == original.bytes)
+            .ok_or_else(|| problem("The SSH user config changed; refresh and review again"))?;
+        let view = ConfigurationPlan {
+            id: self.id("plan"),
+            source: path,
+            scope: original.source.scope.clone(),
+            before: redact_source(text, true),
+            after: redact_source(&insertion.text, true),
+            impacts: vec![],
+            warnings,
+            added_lines: Some(added),
+        };
+        self.remember(
+            view.id.clone(),
+            PendingPlan {
+                impacts: vec![],
+                coverage: vec![],
+                inspection,
+                document,
+                candidate: insertion.text.into_bytes(),
+                edits: vec![Patch {
+                    before: String::new(),
+                    after: insertion.block.text(),
+                    left: String::new(),
+                    right: String::new(),
+                    selector: None,
+                    block: Some(insertion.block),
+                }],
+            },
+        )?;
         Ok(view)
     }
     /// Whether `target` or any file it includes sets `remote.<name>.url`. Every include is
@@ -488,6 +638,7 @@ impl ConfigurationApp {
             after: redact_source(&candidate, false),
             impacts,
             warnings,
+            added_lines: None,
         };
         if edits.is_empty() {
             edits.push(Patch {
@@ -496,6 +647,7 @@ impl ConfigurationApp {
                 left: String::new(),
                 right: String::new(),
                 selector: None,
+                block: None,
             });
         }
         self.state
@@ -929,6 +1081,13 @@ impl ConfigurationApp {
         let mut reversals = vec![];
         let syntax = parse_document(text, op.ssh);
         for edit in &op.edits {
+            if let Some(block) = &edit.block {
+                let span = ssh_host::locate_block(text, block).map_err(|reason| {
+                    problem(format!("Undo conflict: {reason}; nothing was written"))
+                })?;
+                reversals.push((span, String::new()));
+                continue;
+            }
             let needle = format!("{}{}{}", edit.left, edit.after, edit.right);
             let positions = text
                 .match_indices(&needle)
@@ -1108,6 +1267,33 @@ pub(super) fn redirected_global(
         .insert("GIT_CONFIG_GLOBAL".into(), source_path(&temp.path(slot)));
     Ok(runtime)
 }
+/// Git's own SSH command can name a key or another file, which a new block cannot override.
+fn command_override(inspection: &Inspection) -> Option<String> {
+    let (command, tokens) = ssh::ssh_command(&inspection.runtime, &inspection.view.git);
+    let command = command?;
+    let owner = if inspection.view.context.repository.is_some() {
+        "The selected repository's SSH command"
+    } else {
+        "Git's SSH command"
+    };
+    if command == "[redacted]" {
+        return Some(format!(
+            "{owner} is hidden because it may hold a secret; it is unresolved whether it sets -i or -F"
+        ));
+    }
+    let flags = ["-i", "-F"]
+        .into_iter()
+        .filter(|flag| tokens.iter().skip(1).any(|t| t.starts_with(flag)))
+        .collect::<Vec<_>>();
+    if flags.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{owner} sets {} ({}), so Git using it may not use the new block or its key",
+        flags.join(" and "),
+        redact("sshcommand", &command)
+    ))
+}
 fn span_patch(text: &str, span: std::ops::Range<usize>, replacement: &str, ssh: bool) -> Patch {
     let selector = parse_document(text, ssh).directives.iter().find_map(|d| {
         let kind = if d.span == span {
@@ -1136,6 +1322,7 @@ fn span_patch(text: &str, span: std::ops::Range<usize>, replacement: &str, ssh: 
         .to_owned();
     Patch {
         selector,
+        block: None,
         before: text[span.clone()].into(),
         after: replacement.into(),
         left: text[line_start..span.start].into(),

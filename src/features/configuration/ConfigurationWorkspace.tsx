@@ -4,7 +4,8 @@ import { Modal } from "../../components/ui/Modal";
 import { TextInput } from "../../components/ui/TextInput";
 import { useI18n } from "../../hooks/useI18n";
 import { shellNavigationHref } from "../../lib/shellNavigation";
-import type { ConfigOccurrence, ConfigurationIntent, ConfigSource } from "./api";
+import { AddedLines, AddHostForm, hostFieldError } from "./AddHostForm";
+import type { ConfigOccurrence, ConfigurationIntent, ConfigSource, SshDeclaration } from "./api";
 import { useConfiguration } from "./useConfiguration";
 import "./configuration.css";
 
@@ -13,12 +14,83 @@ function preferredGlobalSource(sources: ConfigSource[]): string {
   return roots.find((s) => /[/\\]\.gitconfig$/.test(s.path))?.path ?? roots[0]?.path ?? "";
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({
+  title,
+  actions,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="shell-panel p-4 min-w-0">
-      <h2 className="mb-3 font-semibold">{title}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold min-w-0 wrap-anywhere">{title}</h2>
+        {actions}
+      </div>
       {children}
     </section>
+  );
+}
+function OpenInEditor({ source }: { source: string }) {
+  const { t } = useI18n();
+  const { state, dispatch } = useConfiguration();
+  return (
+    <Button
+      variant="secondary"
+      size="xs"
+      disabled={state.writing || state.view?.elevated}
+      aria-label={t("configuration.open_in_editor_path", { path: source })}
+      onClick={() => dispatch({ type: "openSource", source })}
+    >
+      {t("configuration.open_in_editor")}
+    </Button>
+  );
+}
+function EditorNote() {
+  const { t } = useI18n();
+  const { state } = useConfiguration();
+  return (
+    <p className="text-xs text-muted min-w-0">
+      {t(state.view?.elevated ? "configuration.editor_elevated" : "configuration.editor_note")}
+    </p>
+  );
+}
+function OpenError({ source }: { source: string }) {
+  const { state } = useConfiguration();
+  if (state.openError?.source !== source) return null;
+  return (
+    <p role="alert" className="text-danger text-sm mt-2 wrap-anywhere">
+      {state.openError.message}
+    </p>
+  );
+}
+function Declarations({ declarations }: { declarations: SshDeclaration[] }) {
+  const { t } = useI18n();
+  if (declarations.length === 0) return null;
+  const files = [...new Set(declarations.map((d) => d.source))];
+  return (
+    <div className="flex flex-col gap-2 mb-3">
+      {files.map((source) => (
+        <div key={source}>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-muted flex-1 min-w-0 wrap-anywhere">
+              {t("configuration.declared_in", {
+                source,
+                lines: declarations
+                  .filter((d) => d.source === source)
+                  .map((d) => d.line)
+                  .join(", "),
+              })}
+            </p>
+            <OpenInEditor source={source} />
+          </div>
+          <OpenError source={source} />
+        </div>
+      ))}
+      <EditorNote />
+    </div>
   );
 }
 function SourceFiles({ sources }: { sources: ConfigSource[] }) {
@@ -37,6 +109,11 @@ function SourceFiles({ sources }: { sources: ConfigSource[] }) {
             </p>
           )}
           {source.reason && <p className="text-xs text-muted">{source.reason}</p>}
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <OpenInEditor source={source.path} />
+            <EditorNote />
+          </div>
+          <OpenError source={source.path} />
           <pre className="config-source mt-3">{source.content}</pre>
         </details>
       ))}
@@ -122,14 +199,17 @@ export function ConfigurationWorkspace({
 }) {
   const { t } = useI18n();
   const { state, dispatch } = useConfiguration();
-  const draftBelongsToPage =
-    state.draft?.kind === "sshIdentity" ? page === "ssh" : page === "git-config";
-  const draft = draftBelongsToPage ? state.draft : null;
+  const sshDraft = state.draft?.kind === "sshIdentity" || state.draft?.kind === "addSshHost";
+  const draft = sshDraft === (page === "ssh") ? state.draft : null;
+  const newHost = draft?.kind === "addSshHost" ? draft : null;
   const editor = useRef<HTMLFormElement>(null);
+  const addHostActions = useRef<HTMLDivElement>(null);
   const draftTarget = draft
     ? draft.kind === "includeRule"
       ? `rule:${draft.rule ?? "new"}`
-      : draft.occurrence
+      : draft.kind === "addSshHost"
+        ? "new-host"
+        : draft.occurrence
     : null;
   useEffect(() => {
     if (draftTarget && !state.plan)
@@ -141,6 +221,8 @@ export function ConfigurationWorkspace({
   const tab = ssh ? state.sshTab : state.gitTab;
   const tabs = ssh ? ["hosts", "keys", "files"] : ["identity", "rules", "behavior", "all"];
   const host = view?.ssh.hosts.find((h) => h.name === state.host) ?? view?.ssh.hosts[0];
+  // A field's own error shows beside it while the form is on screen.
+  const errorAtField = newHost !== null && tab === "hosts" && hostFieldError(state.error) !== null;
   const updateDraft = (patch: Partial<ConfigurationIntent>) => {
     if (draft)
       dispatch({ type: "edit", draft: { ...draft, ...patch } as ConfigurationIntent });
@@ -225,7 +307,7 @@ export function ConfigurationWorkspace({
           {t("configuration.loading")}
         </p>
       )}
-      {state.error && (
+      {state.error && !errorAtField && (
         <div role="alert" className="shell-banner text-danger wrap-anywhere">
           {state.error}
         </div>
@@ -397,23 +479,75 @@ export function ConfigurationWorkspace({
           )}
           {ssh && tab === "hosts" && (
             <div className="config-columns">
-              <Panel title={t("configuration.tab_hosts")}>
+              <Panel
+                title={t("configuration.tab_hosts")}
+                actions={
+                  <div ref={addHostActions}>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={state.writing || view.ssh.addHost.unavailable !== null}
+                      aria-describedby={view.ssh.addHost.unavailable ? "add-host-reason" : undefined}
+                      onClick={() => {
+                        if (newHost) editor.current?.querySelector<HTMLElement>("input")?.focus();
+                        else
+                          dispatch({
+                            type: "edit",
+                            draft: {
+                              kind: "addSshHost",
+                              host: "",
+                              hostName: "",
+                              user: "",
+                              port: "",
+                              identityFile: "",
+                              identitiesOnly: true,
+                            },
+                          });
+                      }}
+                    >
+                      {t("configuration.add_host")}
+                    </Button>
+                  </div>
+                }
+              >
+                {view.ssh.addHost.unavailable && (
+                  <p id="add-host-reason" className="text-xs text-muted mb-2 wrap-anywhere">
+                    {view.ssh.addHost.unavailable}
+                  </p>
+                )}
                 <div className="flex flex-col gap-1">
                   {view.ssh.hosts.map((h) => (
                     <Button
                       key={h.name}
-                      aria-pressed={host?.name === h.name}
+                      aria-pressed={!newHost && host?.name === h.name}
                       variant="ghost"
                       className="accent-selection"
-                      onClick={() => dispatch({ type: "host", name: h.name })}
+                      disabled={newHost !== null && state.writing}
+                      onClick={() => {
+                        dispatch({ type: "host", name: h.name });
+                        if (newHost) dispatch({ type: "edit", draft: null });
+                      }}
                     >
                       {h.name}
                     </Button>
                   ))}
                 </div>
               </Panel>
+              {newHost ? (
+                <Panel title={t("configuration.new_host")}>
+                  <AddHostForm
+                    draft={newHost}
+                    formRef={editor}
+                    onCancel={() => {
+                      dispatch({ type: "edit", draft: null });
+                      addHostActions.current?.querySelector("button")?.focus();
+                    }}
+                  />
+                </Panel>
+              ) : (
               <Panel title={host?.name ?? t("configuration.connection")}>
                 <p className="text-xs text-muted mb-3 wrap-anywhere">{view.ssh.command}</p>
+                <Declarations declarations={host?.declarations ?? []} />
                 {host?.unresolved.map((reason) => (
                   <p key={reason} className="text-warn text-sm">
                     {reason}
@@ -428,6 +562,7 @@ export function ConfigurationWorkspace({
                 ))}
                 <p className="text-xs text-muted mt-3">{t("configuration.ssh_evidence")}</p>
               </Panel>
+              )}
             </div>
           )}
           {ssh && tab === "files" && <SourceFiles sources={view.ssh.sources} />}
@@ -451,7 +586,7 @@ export function ConfigurationWorkspace({
           )}
         </>
       )}
-      {draft && (
+      {draft && draft.kind !== "addSshHost" && (
         <Panel title={t("configuration.edit")}>
           <form
             ref={editor}
@@ -600,16 +735,20 @@ export function ConfigurationWorkspace({
             <p className="wrap-anywhere">
               {state.plan.source} · {state.plan.scope}
             </p>
-            <div className="config-diff">
-              <div>
-                <h3>{t("configuration.before")}</h3>
-                <pre className="config-source">{state.plan.before}</pre>
+            {state.plan.addedLines ? (
+              <AddedLines plan={state.plan} />
+            ) : (
+              <div className="config-diff">
+                <div>
+                  <h3>{t("configuration.before")}</h3>
+                  <pre className="config-source">{state.plan.before}</pre>
+                </div>
+                <div>
+                  <h3>{t("configuration.after")}</h3>
+                  <pre className="config-source">{state.plan.after}</pre>
+                </div>
               </div>
-              <div>
-                <h3>{t("configuration.after")}</h3>
-                <pre className="config-source">{state.plan.after}</pre>
-              </div>
-            </div>
+            )}
             {state.plan.impacts.map((impact) => (
               <section key={impact.repository} className="shell-panel p-3">
                 <h3 className="wrap-anywhere">{impact.repository}</h3>
@@ -627,10 +766,13 @@ export function ConfigurationWorkspace({
               </section>
             ))}
             {state.plan.warnings.map((warning) => (
-              <p className="text-sm text-warn" key={warning}>
+              <p className="text-sm text-warn wrap-anywhere" key={warning}>
                 {warning}
               </p>
             ))}
+            {state.plan.addedLines && (
+              <p className="text-sm text-muted">{t("configuration.add_host_evidence")}</p>
+            )}
             <div className="flex gap-2">
               <Button
                 variant="primary"
