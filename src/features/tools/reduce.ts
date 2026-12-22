@@ -1,5 +1,6 @@
 import { isIntent, type Operation, type ToolsMsg } from "./messages";
 import { isSingleToolPlan, type ToolsState } from "./model";
+import type { UninstallOutcome } from "./types";
 import {
   isSwitchPlannedEvent,
   isUninstallPlannedEvent,
@@ -272,6 +273,9 @@ export function reduce(s: ToolsState, msg: ToolsMsg): ToolsState {
     case "confirmUninstall":
       if (!canConfirmUninstall(s, msg.replacementRoot)) return s;
       if (s.uninstall.plan && s.uninstall.plan.installation.tool !== s.tool) return s;
+      return { ...s, error: null, uninstall: { ...s.uninstall, busy: true, outcome: null } };
+    case "recycleLeftover":
+      if (!canRecycleLeftover(s)) return s;
       return { ...s, error: null, uninstall: { ...s.uninstall, busy: true } };
     case "uninstallFinished":
       return {
@@ -313,6 +317,17 @@ export function canConfirmUninstall(s: ToolsState, replacementRoot: string | nul
   if (!plan || s.uninstall.busy) return false;
   if (!plan.needsReplacement) return true;
   return !!replacementRoot && s.uninstall.switchPlan?.selected.root === replacementRoot;
+}
+
+/** A refusal whose reason can pass, such as a program using the folder, is offered again. */
+export function offersRecycling(leftover: Extract<UninstallOutcome, { status: "incomplete" }>["leftover"]): boolean {
+  return leftover?.kind === "recyclable" || (leftover?.kind === "refused" && leftover.retry);
+}
+
+/** Only the folder the uninstaller just left, for the tool on screen, and only when it was offered. */
+export function canRecycleLeftover(s: ToolsState): boolean {
+  const { plan, outcome, busy } = s.uninstall;
+  return !busy && plan?.installation.tool === s.tool && outcome?.status === "incomplete" && offersRecycling(outcome.leftover);
 }
 
 function endBusy(s: ToolsState, op: Operation): ToolsState {

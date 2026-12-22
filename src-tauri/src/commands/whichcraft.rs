@@ -256,6 +256,14 @@ pub async fn whichcraft_uninstall(
 }
 
 #[tauri::command]
+pub async fn whichcraft_recycle_leftover(
+    tool: ToolKind,
+    root: String,
+) -> Result<UninstallOutcome, WhichcraftError> {
+    off_main(move || windows_app().recycle_leftover(tool, Path::new(&root))).await
+}
+
+#[tauri::command]
 pub async fn whichcraft_update_candidates(
     tool: ToolKind,
 ) -> Result<Vec<UpdateCandidate>, WhichcraftError> {

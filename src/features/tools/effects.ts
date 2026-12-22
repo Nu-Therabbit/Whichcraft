@@ -1,10 +1,10 @@
 import type { WriteCoordinatorFacade } from "../../coordination/createWriteCoordinator";
 import type { InvalidationScope, ToolsWriteKind, WriteAdmission, WriteOutcome } from "../../coordination/types";
-import type { ProfileToolPin, ToolKind, ToolProfile } from "./types";
+import type { ProfileToolPin, ToolKind, ToolProfile, UninstallOutcome, UninstallPlan } from "./types";
 import type { ToolsRuntime } from "./runtime";
 import type { Operation, ToolsIntent, ToolsMsg } from "./messages";
 import { isSingleToolPlan, type ToolsState } from "./model";
-import { canConfirmUninstall } from "./reduce";
+import { canConfirmUninstall, canRecycleLeftover } from "./reduce";
 
 const PROFILE_TOOLS: ToolKind[] = ["java", "node", "python", "go", "flutter", "git"];
 
@@ -86,6 +86,42 @@ async function withToolsWrite(
 async function readbackToolsState(ctx: EffectContext, tool: ToolKind): Promise<void> {
   await reload(ctx, tool);
   await loadProfiles(ctx);
+}
+
+/**
+ * Shows that a folder is still there, after reading back: what is offered next writes too, and would
+ * be refused while this write is still reading. The result is dropped when the panel moved on in the
+ * meantime, and shown even when the reading failed, since the folder is there either way.
+ */
+async function finishIncomplete(
+  ctx: EffectContext,
+  tool: ToolKind,
+  outcome: UninstallOutcome,
+  droppedMeanwhile: () => boolean,
+): Promise<WriteOutcome> {
+  let readError: string | null = null;
+  try {
+    await readbackToolsState(ctx, tool);
+  } catch (e) {
+    readError = String(e);
+  }
+  if (droppedMeanwhile()) return "failure";
+  ctx.dispatch({ type: "uninstallFinished", tool, outcome });
+  if (readError) ctx.dispatch({ type: "failed", op: "other", error: readError });
+  return "success";
+}
+
+/** Moves the profiles to the chosen replacement, once the installation they used is really gone. */
+async function repointAfterRemoval(
+  tools: EffectContext["runtime"]["tools"],
+  plan: UninstallPlan,
+  outcome: UninstallOutcome,
+  choice: { replacementRoot: string | null; repoint: boolean },
+): Promise<void> {
+  const target = plan.replacements.find((r) => r.root === choice.replacementRoot);
+  if (outcome.status === "removed" && choice.repoint && target) {
+    await tools.repointProfiles(plan.installation, target);
+  }
 }
 
 function dropToolMutation(ctx: EffectContext, originTool: ToolKind) {
@@ -371,13 +407,29 @@ async function run(msg: ToolsIntent, ctx: EffectContext): Promise<void> {
         }
         const outcome = await tools.uninstall(originTool, plan.installation.root, replacement);
         if (droppedAsStale(ctx, originTool, resultBinding, planBinding)) return "failure";
+        if (outcome.status === "incomplete") {
+          return finishIncomplete(ctx, originTool, outcome, () => droppedAsStale(ctx, originTool, resultBinding, planBinding));
+        }
         dispatch({ type: "uninstallFinished", tool: originTool, outcome });
         // A switch gone stale must be shown again before it is applied.
         if (outcome.status === "blocked") dispatch({ type: "chooseReplacement", root: msg.replacementRoot });
-        const target = plan.replacements.find((r) => r.root === msg.replacementRoot);
-        if (outcome.status === "removed" && msg.repoint && target) {
-          await tools.repointProfiles(plan.installation, target);
+        await repointAfterRemoval(tools, plan, outcome, msg);
+        await readbackToolsState(ctx, tool);
+      });
+    }
+    case "recycleLeftover": {
+      const { plan, outcome: left } = state.uninstall;
+      if (!canRecycleLeftover(state) || !plan || left?.status !== "incomplete") return;
+      return withToolsWrite(ctx, "uninstall", "uninstall", async () => {
+        const originTool = tool;
+        const resultBinding = coordination.beginToolResult(originTool);
+        const outcome = await tools.recycleLeftover(originTool, left.remaining);
+        if (droppedAsStale(ctx, originTool, resultBinding)) return "failure";
+        if (outcome.status === "incomplete") {
+          return finishIncomplete(ctx, originTool, outcome, () => droppedAsStale(ctx, originTool, resultBinding));
         }
+        dispatch({ type: "uninstallFinished", tool: originTool, outcome });
+        await repointAfterRemoval(tools, plan, outcome, msg);
         await readbackToolsState(ctx, tool);
       });
     }
@@ -523,6 +575,7 @@ function operationOf(intent: ToolsIntent): Operation {
       return "update";
     case "planUninstall":
     case "confirmUninstall":
+    case "recycleLeftover":
       return "uninstall";
     case "checkMissing":
     case "installMissing":

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { offersRecycling } from "../../features/tools/reduce";
 import { useI18n } from "../../hooks/useI18n";
 import type { ToolApplyPlan, UninstallMethod, UninstallOutcome, UninstallPlan } from "../../types";
 import { Button } from "../ui/Button";
@@ -17,6 +18,8 @@ interface Props {
   /** Builds `switchPlan` for a newly chosen replacement. */
   onChooseReplacement?: (root: string | null) => void;
   onConfirm: (replacementRoot: string | null, repointProfiles: boolean) => void;
+  /** Moves the folder the uninstaller left behind to the Recycle Bin. */
+  onRecycleLeftover: (replacementRoot: string | null, repointProfiles: boolean) => void;
   onOpenFolder: (path: string) => void;
   onClose: () => void;
 }
@@ -40,7 +43,17 @@ function MethodLine({ method }: { method: UninstallMethod }) {
   }
 }
 
-function OutcomeLine({ outcome, onOpenFolder }: { outcome: UninstallOutcome; onOpenFolder: (path: string) => void }) {
+function OutcomeLine({
+  outcome,
+  busy,
+  onRecycleLeftover,
+  onOpenFolder,
+}: {
+  outcome: UninstallOutcome;
+  busy: boolean;
+  onRecycleLeftover: () => void;
+  onOpenFolder: (path: string) => void;
+}) {
   const { t } = useI18n();
   switch (outcome.status) {
     case "removed":
@@ -51,9 +64,19 @@ function OutcomeLine({ outcome, onOpenFolder }: { outcome: UninstallOutcome; onO
       return (
         <div className="flex flex-col gap-1">
           <p className="text-warn">{t("tools.uninstall.incomplete", { path: outcome.remaining })}</p>
-          <Button variant="secondary" size="sm" onClick={() => onOpenFolder(outcome.remaining)}>
-            {t("tools.uninstall.open_folder")}
-          </Button>
+          {outcome.leftover?.kind === "refused" && (
+            <p className="text-muted">{t("tools.uninstall.leftover_refused", { reason: outcome.leftover.reason })}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {offersRecycling(outcome.leftover) && (
+              <Button variant="danger" size="sm" disabled={busy} onClick={onRecycleLeftover}>
+                {t("tools.uninstall.recycle_leftover")}
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={() => onOpenFolder(outcome.remaining)}>
+              {t("tools.uninstall.open_folder")}
+            </Button>
+          </div>
         </div>
       );
     case "blocked":
@@ -73,6 +96,7 @@ export function UninstallSection({
   switchPlan,
   onChooseReplacement,
   onConfirm,
+  onRecycleLeftover,
   onOpenFolder,
   onClose,
 }: Props) {
@@ -92,6 +116,7 @@ export function UninstallSection({
   }, [needsSwitch]);
   if (!plan && !outcome) return busy ? <p className="text-sm text-muted">{t("app.loading")}</p> : null;
 
+  const profileChoice = [replacement || null, repoint && !!plan?.affectedProfiles.length] as const;
   const inUse = plan ? plan.usage.processes.length > 0 || plan.usage.folderLocked : false;
   const refused = plan?.method.kind === "refused";
   // The switch must be on screen, for exactly the chosen replacement, before removing.
@@ -192,14 +217,21 @@ export function UninstallSection({
           <Button
             variant="danger"
             disabled={busy || refused || inUse || missingReplacement}
-            onClick={() => onConfirm(replacement || null, repoint && plan.affectedProfiles.length > 0)}
+            onClick={() => onConfirm(...profileChoice)}
           >
             {busy ? t("tools.uninstall.removing") : t("tools.uninstall.confirm")}
           </Button>
         </>
       )}
 
-      {outcome && <OutcomeLine outcome={outcome} onOpenFolder={onOpenFolder} />}
+      {outcome && (
+        <OutcomeLine
+          outcome={outcome}
+          busy={busy}
+          onRecycleLeftover={() => onRecycleLeftover(...profileChoice)}
+          onOpenFolder={onOpenFolder}
+        />
+      )}
     </section>
   );
 }

@@ -21,6 +21,7 @@ use crate::whichcraft::domain::uninstall::{
 use crate::whichcraft::domain::uninstall::{UninstallRecord, UninstallTarget};
 use crate::whichcraft::domain::InstallerKind;
 use crate::whichcraft::domain::ToolApplyPlan;
+use crate::whichcraft::domain::ToolInstallation;
 use crate::whichcraft::domain::ToolInstallationView;
 use crate::whichcraft::domain::ToolKind;
 use crate::whichcraft::ports::elevator::Elevator;
@@ -316,15 +317,8 @@ pub fn uninstall<B: EnvBackend>(
         });
     }
     // Usage can change between planning and confirming; check again right before removing.
-    let usage_now = usage.probe(inst.tool, &inst.root)?;
-    if usage_now.in_use() {
-        return Ok(UninstallOutcome::Blocked {
-            reason: if usage_now.processes.is_empty() {
-                "a program has the folder open (for example a terminal inside it)".into()
-            } else {
-                format!("in use by {}", usage_now.processes.join(", "))
-            },
-        });
+    if let Some(reason) = in_use_reason(&usage.probe(inst.tool, &inst.root)?) {
+        return Ok(UninstallOutcome::Blocked { reason });
     }
 
     if plan.needs_replacement {
@@ -408,13 +402,85 @@ fn run_method(
         }
     }
 
-    // Check the result on disk rather than trusting the uninstaller (R-5).
-    if machine.is_dir(&inst.root) || machine.is_file(&inst.root) {
-        return Ok(UninstallOutcome::Incomplete {
-            remaining: inst.root.clone(),
-        });
+    Ok(result_on_disk(machine, &inst.root))
+}
+
+/// The installation whose vendor uninstaller finished without removing `root`, judged by the newest
+/// uninstall of that folder. Only such a folder is recycled as a leftover, so the UI cannot name an
+/// arbitrary one. Failed attempts to recycle it are passed over, so they can be repeated.
+pub(super) fn leftover_installation(
+    store: &dyn Store,
+    tool: ToolKind,
+    root: &Path,
+) -> Result<Option<ToolInstallation>, WhichcraftError> {
+    let newest = store
+        .uninstall_records()?
+        .into_iter()
+        .filter(|r| r.installation.root() == root)
+        .find(|r| {
+            r.method != UninstallMethod::RecycleFolder
+                || r.outcome == Some(UninstallOutcome::Removed)
+        })
+        // An uninstall the app did not see finish says nothing about what the uninstaller did.
+        .filter(|r| r.error.is_none());
+    Ok(
+        newest.and_then(|r| match (r.installation, r.method, r.outcome) {
+            (
+                UninstallTarget::Integrated(inst),
+                UninstallMethod::Uninstaller { .. },
+                Some(UninstallOutcome::Incomplete { .. }),
+            ) if inst.tool == tool => Some(inst),
+            _ => None,
+        }),
+    )
+}
+
+/// Moves a folder an uninstaller left behind to the Recycle Bin. The caller has just checked the
+/// plain-folder conditions.
+pub(super) fn recycle_leftover(
+    inst: ToolInstallation,
+    store: &dyn Store,
+    ids: &dyn OperationIds,
+    machine: &dyn Machine,
+    uninstaller: &dyn Uninstaller,
+) -> Result<UninstallOutcome, WhichcraftError> {
+    let root = inst.root.clone();
+    let record = UninstallRecord {
+        id: ids.new_uninstall_id(),
+        started_at: ids.now_rfc3339(),
+        finished_at: None,
+        installation: UninstallTarget::Integrated(inst),
+        method: UninstallMethod::RecycleFolder,
+        switch_plan_id: None,
+        outcome: None,
+        error: None,
+    };
+    journal_uninstall(store, ids, record, || {
+        uninstaller.recycle_folder(&root)?;
+        Ok(result_on_disk(machine, &root))
+    })
+}
+
+pub(super) fn in_use_reason(usage: &UsageReport) -> Option<String> {
+    usage.in_use().then(|| {
+        if usage.processes.is_empty() {
+            "a program has the folder open (for example a terminal inside it)".into()
+        } else {
+            format!("in use by {}", usage.processes.join(", "))
+        }
+    })
+}
+
+/// Checks the disk rather than trusting whatever did the removing (R-5).
+pub(super) fn result_on_disk(machine: &dyn Machine, root: &Path) -> UninstallOutcome {
+    if machine.is_dir(root) || machine.is_file(root) {
+        UninstallOutcome::Incomplete {
+            remaining: root.to_path_buf(),
+            leftover: None,
+        }
+    } else {
+        UninstallOutcome::Removed
     }
-    Ok(UninstallOutcome::Removed)
 }
 
 /// Uninstalls that started but were never seen to end (the app closed or crashed meanwhile);
@@ -439,13 +505,8 @@ pub fn dismiss_unfinished_uninstall(
     };
     let root = record.installation.root();
     record.finished_at = Some(ids.now_rfc3339());
-    record.outcome = Some(if machine.is_dir(root) || machine.is_file(root) {
-        UninstallOutcome::Incomplete {
-            remaining: root.clone(),
-        }
-    } else {
-        UninstallOutcome::Removed
-    });
+    record.outcome = Some(result_on_disk(machine, root));
+    record.error = Some("the app closed before the uninstall ended".into());
     store.save_uninstall_record(&record)
 }
 
@@ -459,7 +520,6 @@ mod tests {
         create_tool_plan, test_support::FakeElevator,
     };
     use crate::whichcraft::domain::profiles::ProfileToolPin;
-    use crate::whichcraft::domain::ToolInstallation;
     use crate::whichcraft::fake::MemStore;
     use crate::whichcraft::fake::{FakeUninstaller, FakeUsageProbe};
     use crate::whichcraft::persistence::use_test_data_dir;
@@ -934,7 +994,8 @@ mod tests {
         assert_eq!(
             store.uninstall_records().unwrap()[0].outcome,
             Some(UninstallOutcome::Incomplete {
-                remaining: v.installation.root.clone()
+                remaining: v.installation.root.clone(),
+                leftover: None,
             }),
             "the folder is still there, so the rescan says incomplete"
         );
@@ -1072,7 +1133,8 @@ mod tests {
         assert_eq!(
             out,
             UninstallOutcome::Incomplete {
-                remaining: v.installation.root.clone()
+                remaining: v.installation.root.clone(),
+                leftover: None,
             }
         );
         assert_eq!(

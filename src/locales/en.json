@@ -384,6 +384,8 @@
       "removed": "Removed.",
       "cancelled": "The uninstaller was cancelled. Nothing was removed; the switch already applied stays.",
       "incomplete": "The uninstaller finished but the folder is still there: {{path}}",
+      "recycle_leftover": "Move the folder to the Recycle Bin",
+      "leftover_refused": "Whichcraft will not move it to the Recycle Bin: {{reason}}. You can remove it yourself.",
       "open_folder": "Open folder",
       "unfinished": "Whichcraft closed while removing {{name}} ({{path}}), so it does not know how that ended. Check the folder, then rescan.",
       "rescan": "Rescan and dismiss",

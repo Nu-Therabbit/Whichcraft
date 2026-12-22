@@ -21,6 +21,10 @@ pub enum WhichcraftError {
     #[error("Pinned mise is not downloaded")]
     PinnedMiseUnavailable,
 
+    /// Fetching, checking or running mise failed; the message says which.
+    #[error("{0}")]
+    Mise(String),
+
     #[error("mise install failed: {message}")]
     MiseInstall {
         reason: MiseInstallFailure,

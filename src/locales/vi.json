@@ -804,6 +804,8 @@
       "removed": "Đã gỡ.",
       "cancelled": "Trình gỡ cài đặt đã bị hủy. Không có gì bị gỡ; việc chuyển đổi đã áp dụng vẫn được giữ.",
       "incomplete": "Trình gỡ cài đặt đã chạy xong nhưng thư mục vẫn còn: {{path}}",
+      "recycle_leftover": "Chuyển thư mục vào Thùng rác",
+      "leftover_refused": "Whichcraft sẽ không chuyển thư mục này vào Thùng rác: {{reason}}. Bạn có thể tự xóa.",
       "open_folder": "Mở thư mục",
       "unfinished": "Whichcraft đã đóng khi đang gỡ {{name}} ({{path}}), nên không biết kết quả ra sao. Hãy kiểm tra thư mục rồi quét lại.",
       "rescan": "Quét lại và đóng",

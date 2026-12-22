@@ -83,6 +83,7 @@ export const tauriWhichcraftApi: WhichcraftApi = {
   planUninstall: (tool, root) => invoke("whichcraft_plan_uninstall", { tool, root }),
   uninstall: (tool, root, replacement) =>
     invoke("whichcraft_uninstall", { tool, root, replacement }),
+  recycleLeftover: (tool, root) => invoke("whichcraft_recycle_leftover", { tool, root }),
   openFolder: (path) => invoke("whichcraft_open_folder", { path }),
   unfinishedUninstalls: () => invoke("whichcraft_unfinished_uninstalls"),
   dismissUnfinishedUninstall: (id) => invoke("whichcraft_dismiss_unfinished_uninstall", { id }),

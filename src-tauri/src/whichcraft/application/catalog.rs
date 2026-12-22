@@ -311,6 +311,7 @@ impl<B: EnvBackend> App<B> {
             {
                 return Ok(UninstallOutcome::Incomplete {
                     remaining: requested.root.clone(),
+                    leftover: None,
                 });
             }
             Ok(UninstallOutcome::Removed)

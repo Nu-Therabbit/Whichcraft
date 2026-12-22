@@ -46,3 +46,7 @@ Corrected the 0 MB download estimate: real missing Node.js 22.23.4 now displays 
 ### Continuation (26 October 2026)
 
 F-4 passed in the verified production release GUI with real identical-version managed/external Temurin copies, actual preferred-root Apply, disappearance/restart/fallback Apply, and exact native Undo. R-10 named the owned running Java process with the Gradle hint and refused removal; R-11 refused while an owned process held the test folder. F-6 exposed a stale-focus regression, now fixed and verified in final installed NSIS across two successive external edits and restoration. The isolated JDK and package were removed; working tools and original app data remain intact. These cases no longer remain missing; other lifecycle cases are unchanged. Status stays ready-for-human; see [current report](../acceptance/2026-10-26/RESULT.md).
+
+### Continuation (22 December 2026)
+
+I-10, I-12, F-1, F-3, F-5, P-1, R-1, R-6, R-7, R-9, R-12, R-13, S-1 and S-2 were observed in the GUI, some with fixtures or Python in place of the exact tools. One stale-banner bug and four gaps were recorded. Status stays ready-for-human; see the [report](../acceptance/2026-12-22/RESULT.md).

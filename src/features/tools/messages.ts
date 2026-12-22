@@ -49,6 +49,7 @@ export type ToolsIntent =
   | { type: "planUninstall"; root: string; defaultReplacement?: string }
   | { type: "chooseReplacement"; root: string | null }
   | { type: "confirmUninstall"; replacementRoot: string | null; repoint: boolean }
+  | { type: "recycleLeftover"; replacementRoot: string | null; repoint: boolean }
   | { type: "closeUninstall" }
   | { type: "openFolder"; path: string }
   | { type: "dismissUnfinished"; id: string }

@@ -292,6 +292,9 @@ export function createDemoApi(
     uninstall: async () => {
       throw new Error("Uninstalling is unavailable in demo mode");
     },
+    recycleLeftover: async () => {
+      throw new Error("Uninstalling is unavailable in demo mode");
+    },
     openFolder: async () => {},
     unfinishedUninstalls: async () => [],
     dismissUnfinishedUninstall: async () => {},

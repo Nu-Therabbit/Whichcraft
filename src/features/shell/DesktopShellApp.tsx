@@ -442,6 +442,9 @@ function DesktopShellAppInner() {
               onConfirm={(replacementRoot, repoint) =>
                 toolsWrite.dispatch({ type: "confirmUninstall", replacementRoot, repoint })
               }
+              onRecycleLeftover={(replacementRoot, repoint) =>
+                toolsWrite.dispatch({ type: "recycleLeftover", replacementRoot, repoint })
+              }
               onOpenFolder={(path) => toolsWrite.dispatch({ type: "openFolder", path })}
               onClose={() => toolsWrite.dispatch({ type: "closeUninstall" })}
             />

@@ -1,5 +1,6 @@
 pub mod background;
 pub mod fs_util;
+pub mod kill_on_exit;
 pub mod probes;
 
 pub use fs_util::paths_equal;

@@ -5,6 +5,7 @@ use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::path_manage;
 use crate::whichcraft::domain::managed_tool::ManagedToolRef;
+use crate::whichcraft::domain::store_layout;
 use crate::whichcraft::domain::InstallerKind;
 use crate::whichcraft::domain::ToolInstallation;
 use crate::whichcraft::domain::ToolInstallationView;
@@ -283,14 +284,17 @@ fn append_managed_roots(
     store: &Path,
     out: &mut HashSet<PathBuf>,
 ) {
-    let Some(tool_dir) = ManagedToolRef::integrated(tool)
-        .ok()
-        .and_then(|tool| crate::whichcraft::domain::store_layout::mise_installs_dir(store, &tool))
-    else {
+    let Ok(tool) = ManagedToolRef::integrated(tool) else {
+        return;
+    };
+    let Some(tool_dir) = store_layout::mise_installs_dir(store, &tool) else {
         return;
     };
     for path in machine.entries(&tool_dir) {
-        if machine.is_dir(&path) {
+        // Cut off halfway, an install can already hold the files that identify the tool.
+        let unfinished = store_layout::mise_incomplete_marker(store, &tool, &path)
+            .is_some_and(|marker| machine.is_file(&marker));
+        if machine.is_dir(&path) && !unfinished {
             out.insert(path);
         }
     }
@@ -333,6 +337,27 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_managed_version_whose_install_was_cut_off_is_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path();
+        let installs = store.join(r"_mise\data\installs\java");
+        let done = fake_jdk(&installs, "temurin-21.0.13", "21.0.13");
+        let cut = fake_jdk(&installs, "temurin-17.0.21", "17.0.21");
+        let marker = store.join(r"_mise\state\incomplete-installs\java\temurin-17.0.21");
+        std::fs::create_dir_all(&marker).unwrap();
+        std::fs::write(marker.join("incomplete"), b"").unwrap();
+        let listed = || {
+            let mut roots = HashSet::new();
+            append_managed_roots(&LocalMachine, ToolKind::Java, store, &mut roots);
+            roots
+        };
+        assert_eq!(listed(), HashSet::from([done.clone()]));
+        // mise removes the marker when the install completes.
+        std::fs::remove_file(marker.join("incomplete")).unwrap();
+        assert_eq!(listed(), HashSet::from([done, cut]));
     }
 
     #[test]

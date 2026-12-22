@@ -48,3 +48,7 @@ Final installed NSIS U-2 retest also passed: after a real User Java Apply and ex
 ### Continuation (26 October 2026)
 
 The earlier absent-UAC-prompt block is superseded for the installed native-helper path: the user cancelled a real prompt (mixed User/System plan wrote nothing), then accepted System fixture Apply and Undo. Both Registry exports match baseline byte-for-byte. Three opt-in real Registry contracts also pass: injected System-denial/User rollback, partial Undo failure/retry, and synchronized independent-writer rollback conflict. These are scoped contract observations; full installed-GUI failure/interruption and account permutations remain open. F-6 focus readback preserves staged work and opt-in external review. Status stays ready-for-human; see [current report](../acceptance/2026-10-26/RESULT.md).
+
+### Continuation (22 December 2026)
+
+The Registry failure, interruption and concurrency contracts passed again, and C-1 passed in the GUI with byte-exact Undo. UAC, account and GUI interruption cases remain open. Status stays ready-for-human; see the [report](../acceptance/2026-12-22/RESULT.md).

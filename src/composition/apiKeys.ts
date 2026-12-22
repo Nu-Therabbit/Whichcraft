@@ -54,6 +54,7 @@ export const TOOLS_API_KEYS = [
   "installManaged",
   "planUninstall",
   "uninstall",
+  "recycleLeftover",
   "unfinishedUninstalls",
   "dismissUnfinishedUninstall",
   "updateCandidates",

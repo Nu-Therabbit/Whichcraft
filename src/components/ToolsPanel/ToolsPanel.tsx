@@ -308,6 +308,7 @@ export function ToolsPanel({ open, onClose, state, dispatch }: Props) {
           switchPlan={uninstall.switchPlan}
           onChooseReplacement={(root) => dispatch({ type: "chooseReplacement", root })}
           onConfirm={(replacementRoot, repoint) => dispatch({ type: "confirmUninstall", replacementRoot, repoint })}
+          onRecycleLeftover={(replacementRoot, repoint) => dispatch({ type: "recycleLeftover", replacementRoot, repoint })}
           onOpenFolder={(path) => dispatch({ type: "openFolder", path })}
           onClose={() => dispatch({ type: "closeUninstall" })}
         />

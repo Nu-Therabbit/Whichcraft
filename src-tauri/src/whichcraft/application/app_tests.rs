@@ -5,20 +5,27 @@ use std::sync::Arc;
 
 use super::app::App;
 use crate::env_store::{EnvBackend, MemBackend};
+use crate::error::WhichcraftError;
 use crate::whichcraft::domain::catalog::{
     CatalogInstallRequest, CatalogInstallResult, RegistryEntry,
 };
+use crate::whichcraft::domain::managed_tool::ManagedToolRef;
 use crate::whichcraft::domain::profiles::{ProfileToolPin, ToolProfile};
 use crate::whichcraft::domain::selection::ToolSelection;
 use crate::whichcraft::domain::settings::WhichcraftSettings;
-use crate::whichcraft::domain::uninstall::UninstallOutcome;
-use crate::whichcraft::domain::{ToolInstallation, ToolKind};
+use crate::whichcraft::domain::uninstall::{LeftoverFolder, UninstallOutcome};
+use crate::whichcraft::domain::{InstallerKind, ToolInstallation, ToolKind};
 use crate::whichcraft::fake::{
-    CountingCatalogs, DeclinesUac, FakeInstallerLifecycle, FakeMachine, FakeOperationIds,
-    FakeProcessRunner, FakeToolManagers, FakeTools, FakeUsageProbe, MachineUninstaller, MemStore,
-    NoInstallerEntries, NoSdks,
+    CountingCatalogs, DeclinesUac, FakeInstallerCatalog, FakeInstallerLifecycle, FakeMachine,
+    FakeOperationIds, FakeProcessRunner, FakeToolManagers, FakeTools, FakeUsageProbe,
+    MachineUninstaller, MemStore, NoInstallerEntries, NoSdks,
+};
+use crate::whichcraft::ports::installer_catalog::{
+    CatalogEntry, InstallerCatalog, InstallerCatalogSource,
 };
 use crate::whichcraft::ports::machine::Machine;
+use crate::whichcraft::ports::uninstaller::{RunOutcome, Uninstaller};
+use crate::whichcraft::ports::usage_probe::UsageReport;
 
 const STORE: &str = r"C:\Users\me\AppData\Local\Whichcraft\installs";
 
@@ -725,7 +732,8 @@ fn an_interrupted_removal_is_reported_and_leaves_the_folder_alone() {
     assert_eq!(
         w.app.uninstall_catalog(&item).unwrap(),
         UninstallOutcome::Incomplete {
-            remaining: item.root.clone()
+            remaining: item.root.clone(),
+            leftover: None,
         }
     );
     assert!(w.machine.is_dir(&item.root));
@@ -791,4 +799,214 @@ fn a_failed_catalog_install_changes_nothing() {
         w.app.install_catalog(&request).unwrap(),
         CatalogInstallResult::Installed { .. }
     ));
+}
+
+type Entries = Arc<std::sync::Mutex<Vec<CatalogEntry>>>;
+
+struct SharedEntries(Entries);
+
+impl InstallerCatalogSource for SharedEntries {
+    fn load(&self) -> Result<Box<dyn InstallerCatalog>, WhichcraftError> {
+        Ok(Box::new(FakeInstallerCatalog {
+            entries: self.0.lock().unwrap().clone(),
+        }))
+    }
+}
+
+/// A vendor uninstaller that finishes but leaves the folder, and may drop its uninstall entry.
+struct LeavesFolder {
+    machine: Arc<FakeMachine>,
+    entries: Entries,
+    unregisters: bool,
+}
+
+impl Uninstaller for LeavesFolder {
+    fn run_uninstaller(&self, _: &str, _: &[String]) -> Result<RunOutcome, WhichcraftError> {
+        if self.unregisters {
+            self.entries.lock().unwrap().clear();
+        }
+        Ok(RunOutcome::Finished)
+    }
+
+    fn recycle_folder(&self, folder: &Path) -> Result<(), WhichcraftError> {
+        self.machine.remove_tree(folder);
+        Ok(())
+    }
+
+    fn uninstall_managed(
+        &self,
+        _: &Path,
+        _: &ManagedToolRef,
+        _: &str,
+    ) -> Result<(), WhichcraftError> {
+        unreachable!("not a managed installation")
+    }
+}
+
+struct RecycleBinDenied;
+
+impl Uninstaller for RecycleBinDenied {
+    fn run_uninstaller(&self, _: &str, _: &[String]) -> Result<RunOutcome, WhichcraftError> {
+        unreachable!("only recycles")
+    }
+
+    fn recycle_folder(&self, _: &Path) -> Result<(), WhichcraftError> {
+        Err(WhichcraftError::InvalidInput("access denied".into()))
+    }
+
+    fn uninstall_managed(
+        &self,
+        _: &Path,
+        _: &ManagedToolRef,
+        _: &str,
+    ) -> Result<(), WhichcraftError> {
+        unreachable!("only recycles")
+    }
+}
+
+const LEFT: &str = r"C:\nodes\v20";
+
+fn world_with_leftover(unregisters: bool) -> World {
+    let mut w = world(r"C:\u", true);
+    w.machine.add_install(node("20.1.0", LEFT));
+    let entries: Entries = Arc::new(std::sync::Mutex::new(vec![CatalogEntry {
+        install_root: LEFT.into(),
+        kind: InstallerKind::InnoSetup,
+        display_name: "Node.js 20".into(),
+        uninstall_command: Some(r"C:\nodes\unins.exe".into()),
+    }]));
+    w.app.catalogs = Box::new(SharedEntries(entries.clone()));
+    w.app.uninstaller = Box::new(LeavesFolder {
+        machine: w.machine.clone(),
+        entries,
+        unregisters,
+    });
+    w
+}
+
+fn leftover_of(outcome: UninstallOutcome) -> Option<LeftoverFolder> {
+    match outcome {
+        UninstallOutcome::Incomplete { leftover, .. } => leftover,
+        other => panic!("not incomplete: {other:?}"),
+    }
+}
+
+#[test]
+fn a_folder_the_uninstaller_left_can_go_to_the_recycle_bin_once() {
+    let w = world_with_leftover(true);
+    let root = Path::new(LEFT);
+    let outcome = w.app.uninstall(ToolKind::Node, root, None).unwrap();
+    assert_eq!(leftover_of(outcome), Some(LeftoverFolder::Recyclable));
+    assert_eq!(
+        w.app.recycle_leftover(ToolKind::Node, root).unwrap(),
+        UninstallOutcome::Removed
+    );
+    assert!(!w.machine.is_dir(root));
+    // The newest record is now the recycling itself, so the folder is no longer a leftover.
+    assert!(matches!(
+        w.app.recycle_leftover(ToolKind::Node, root).unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+}
+
+#[test]
+fn a_leftover_that_is_still_registered_is_not_recycled() {
+    let w = world_with_leftover(false);
+    let root = Path::new(LEFT);
+    let outcome = w.app.uninstall(ToolKind::Node, root, None).unwrap();
+    assert!(
+        matches!(leftover_of(outcome), Some(LeftoverFolder::Refused { reason, retry: true }) if reason.contains("still registered"))
+    );
+    assert!(refusal(&w).0.contains("still registered"));
+}
+
+/// Why the folder was not recycled, and whether trying again is offered.
+fn refusal(w: &World) -> (String, bool) {
+    let outcome = w.app.recycle_leftover(ToolKind::Node, Path::new(LEFT));
+    assert!(w.machine.is_dir(Path::new(LEFT)));
+    match leftover_of(outcome.unwrap()) {
+        Some(LeftoverFolder::Refused { reason, retry }) => (reason, retry),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_leftover_in_use_is_refused_until_it_is_free() {
+    let mut w = world_with_leftover(true);
+    let busy = || FakeUsageProbe {
+        report: UsageReport {
+            processes: vec!["node.exe (PID 7)".into()],
+            folder_locked: false,
+        },
+    };
+    let root = Path::new(LEFT);
+    w.app.uninstall(ToolKind::Node, root, None).unwrap();
+    w.app.usage = Box::new(busy());
+    let (reason, retry) = refusal(&w);
+    assert!(reason.contains("node.exe") && retry, "{reason}");
+    w.app.usage = Box::new(FakeUsageProbe::default());
+    assert_eq!(
+        w.app.recycle_leftover(ToolKind::Node, root).unwrap(),
+        UninstallOutcome::Removed
+    );
+}
+
+#[test]
+fn a_leftover_switched_back_to_is_not_recycled() {
+    let mut w = world_with_leftover(true);
+    w.app
+        .uninstall(ToolKind::Node, Path::new(LEFT), None)
+        .unwrap();
+    w.app.env = MemBackend::new()
+        .with_user([("Path", LEFT)])
+        .with_system([("PATHEXT", ".COM;.EXE;.BAT;.CMD")]);
+    let (reason, retry) = refusal(&w);
+    assert!(reason.contains("on PATH again") && retry, "{reason}");
+}
+
+#[test]
+fn a_leftover_that_became_something_else_is_not_recycled() {
+    let w = world_with_leftover(true);
+    let root = Path::new(LEFT);
+    w.app.uninstall(ToolKind::Node, root, None).unwrap();
+    w.machine.remove_tree(root);
+    w.machine.add_install(node("22.0.0", LEFT));
+    let (reason, retry) = refusal(&w);
+    assert!(reason.contains("different installation") && !retry);
+    w.machine.add_reparse_point(root.into());
+    let (reason, retry) = refusal(&w);
+    assert!(reason.contains("junction") && !retry, "{reason}");
+}
+
+#[test]
+fn a_failed_move_to_the_recycle_bin_can_be_tried_again() {
+    let mut w = world_with_leftover(true);
+    let root = Path::new(LEFT);
+    w.app.uninstall(ToolKind::Node, root, None).unwrap();
+    // The failed attempt gets a record of its own, as it does outside tests.
+    w.app.ids = Box::new(FakeOperationIds::fixed(
+        "apply-test-later-id",
+        "uninstall-test-later-id",
+        "2025-06-01T12:01:00+00:00",
+    ));
+    let working = std::mem::replace(&mut w.app.uninstaller, Box::new(RecycleBinDenied));
+    let (reason, retry) = refusal(&w);
+    assert_eq!((reason.as_str(), retry), ("access denied", true));
+    w.app.uninstaller = working;
+    assert_eq!(
+        w.app.recycle_leftover(ToolKind::Node, root).unwrap(),
+        UninstallOutcome::Removed
+    );
+}
+
+#[test]
+fn a_folder_no_uninstaller_left_behind_is_never_recycled_as_a_leftover() {
+    let w = world_with_leftover(true);
+    assert!(matches!(
+        w.app
+            .recycle_leftover(ToolKind::Node, Path::new(LEFT))
+            .unwrap(),
+        UninstallOutcome::Blocked { .. }
+    ));
+    assert!(w.machine.is_dir(Path::new(LEFT)));
 }

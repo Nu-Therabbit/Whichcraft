@@ -39,12 +39,29 @@ pub enum UninstallOutcome {
     /// The uninstaller finished but the folder is still there (R-5).
     Incomplete {
         remaining: PathBuf,
+        /// Whether the folder may go to the Recycle Bin now. Only decided for a folder a vendor
+        /// uninstaller left; a journal record never carries the offer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leftover: Option<LeftoverFolder>,
     },
     Blocked {
         reason: String,
     },
     Failed {
         code: i32,
+    },
+}
+
+/// What the plain-folder conditions (Q26) say about a folder an uninstaller left behind.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum LeftoverFolder {
+    Recyclable,
+    /// `retry` when the reason can pass, such as a program using the folder; the conditions are
+    /// then checked again on the next attempt.
+    Refused {
+        reason: String,
+        retry: bool,
     },
 }
 

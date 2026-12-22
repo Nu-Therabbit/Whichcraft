@@ -175,6 +175,7 @@ pub fn run() {
             commands::whichcraft::whichcraft_msvc_inventory,
             commands::whichcraft::whichcraft_plan_uninstall,
             commands::whichcraft::whichcraft_uninstall,
+            commands::whichcraft::whichcraft_recycle_leftover,
             commands::whichcraft::whichcraft_open_folder,
             commands::whichcraft::whichcraft_unfinished_uninstalls,
             commands::whichcraft::whichcraft_dismiss_unfinished_uninstall,

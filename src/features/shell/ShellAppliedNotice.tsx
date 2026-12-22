@@ -11,7 +11,7 @@ import { pickEffective } from "./toolOverviewModel";
 
 /** What a finished Apply changed, offered for Undo until it is dismissed or the tool changes. */
 export function useAppliedVersion(state: ToolsState) {
-  const { plan, tool } = state;
+  const { plan, tool, uninstall } = state;
   const [applied, setApplied] = useState<ToolInstallationRef | null>(null);
   // Undo also runs as `applying`, but with no plan on screen, so it never counts here.
   const applying = useRef<ToolApplyPlan | null>(null);
@@ -25,6 +25,19 @@ export function useAppliedVersion(state: ToolsState) {
     if (applying.current?.tool === tool && !plan.current && !state.error) setApplied(applying.current.selected);
     applying.current = null;
   }, [plan.applying, plan.current, plan.source, state.error, tool]);
+
+  // Uninstalling the version in use applies its own switch first. Whatever came of the removal, the
+  // earlier Apply is no longer the last one, so its notice (and its Undo) would be about the wrong
+  // change. A blocked uninstall stopped before switching.
+  const switching = useRef(false);
+  useEffect(() => {
+    if (uninstall.busy) {
+      if (uninstall.switchPlan) switching.current = true;
+      return;
+    }
+    if (switching.current && uninstall.outcome?.status !== "blocked") setApplied(null);
+    switching.current = false;
+  }, [uninstall.busy, uninstall.switchPlan, uninstall.outcome]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another tool has its own result
   useEffect(() => setApplied(null), [tool]);

@@ -180,7 +180,8 @@ export interface UninstallPlan {
 export type UninstallOutcome =
   | { status: "removed" }
   | { status: "cancelled" }
-  | { status: "incomplete"; remaining: string }
+  /** `leftover` says whether a folder a vendor uninstaller left may go to the Recycle Bin. */
+  | { status: "incomplete"; remaining: string; leftover?: { kind: "recyclable" } | { kind: "refused"; reason: string; retry: boolean } }
   | { status: "blocked"; reason: string }
   | { status: "failed"; code: number };
 

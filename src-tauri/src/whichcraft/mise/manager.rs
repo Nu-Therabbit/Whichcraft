@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use sha2::{Digest, Sha256};
 
@@ -12,6 +13,7 @@ use crate::whichcraft::domain::ToolKind;
 use crate::whichcraft::mise::pins::{self, MISE_VERSION};
 use crate::whichcraft::ports::tool_manager::ToolManager;
 use crate::whichcraft::tools::background::background_command;
+use crate::whichcraft::tools::kill_on_exit::KillOnExit;
 
 const FLUTTER_PLUGIN_NAME: &str = "vfox-jdx-vfox-flutter";
 const FLUTTER_PLUGIN_URL: &str = "https://github.com/jdx/vfox-flutter";
@@ -21,6 +23,8 @@ static FLUTTER_PLUGIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Result of one mise invocation.
 pub struct MiseOutput {
     pub success: bool,
+    /// The exit code, when the process had one.
+    pub code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
@@ -76,16 +80,39 @@ impl MiseRunner for ProcessMiseRunner {
             RunnerMode::Maintenance => maintenance_mise()?,
         };
         std::fs::create_dir_all(&self.store)?;
-        let output = isolated_command(&exe, &self.store, std::env::vars_os().map(|(name, _)| name))
+        let failed = |e: std::io::Error| WhichcraftError::Mise(format!("Could not run mise: {e}"));
+        let child = isolated_command(&exe, &self.store, std::env::vars_os().map(|(name, _)| name))
             .args(args)
-            .output()
-            .map_err(|e| WhichcraftError::InvalidInput(format!("mise spawn failed: {e}")))?;
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(failed)?;
+        let job = if ends_with_app(args) {
+            // Without the job the install still works; it only outlives a closed app.
+            KillOnExit::attach(&child)
+                .inspect_err(|e| eprintln!("mise install is not tied to the app: {e}"))
+                .ok()
+        } else {
+            None
+        };
+        let output = child.wait_with_output().map_err(failed)?;
+        if let Some(job) = job {
+            job.release();
+        }
         Ok(MiseOutput {
             success: output.status.success(),
+            code: output.status.code(),
             stdout: output.stdout,
             stderr: output.stderr,
         })
     }
+}
+
+/// Whether closing the app ends this command. An install must not carry on unseen. An uninstall may:
+/// ending it halfway would leave a broken installation, as would ending a plugin's clone.
+fn ends_with_app(args: &[&str]) -> bool {
+    args.first() == Some(&"install")
 }
 
 /// A mise command that starts inside the store, drops every inherited `MISE_*` variable and then
@@ -194,7 +221,7 @@ impl<R: MiseRunner> MiseToolManager<R> {
     fn run_ok(&self, args: &[&str]) -> Result<Vec<u8>, WhichcraftError> {
         let output = self.runner.run(args)?;
         if !output.success {
-            return Err(WhichcraftError::InvalidInput(format!(
+            return Err(WhichcraftError::Mise(format!(
                 "mise {} failed: {}",
                 args.first().copied().unwrap_or(""),
                 String::from_utf8_lossy(&output.stderr)
@@ -222,10 +249,10 @@ impl<R: MiseRunner> MiseToolManager<R> {
         if !output.success {
             // Leave nothing half-installed in the store for the inventory to pick up (I-8).
             let _ = self.runner.run(&["uninstall", &spec]);
-            let message = String::from_utf8_lossy(&output.stderr).into_owned();
+            let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(WhichcraftError::MiseInstall {
-                reason: install_failure(&message),
-                message,
+                reason: install_failure(&stderr),
+                message: install_failure_message(&stderr, output.code),
             });
         }
         self.install_path(tool, version)
@@ -272,6 +299,29 @@ impl<R: MiseRunner> MiseToolManager<R> {
         let url = format!("{FLUTTER_PLUGIN_URL}#{}", pins::VFOX_FLUTTER_PLUGIN_SHA);
         self.run_ok(&["plugins", "install", FLUTTER_PLUGIN_NAME, &url])?;
         Ok(())
+    }
+}
+
+/// What to tell the user about a failed install: mise's own output without its progress banner,
+/// and, when mise ended without reporting an error (it was closed or crashed), that it did.
+fn install_failure_message(stderr: &str, code: Option<i32>) -> String {
+    let output = stderr
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty() && !line.contains("by @jdx"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if output.contains("ERROR") {
+        return output;
+    }
+    let code = code.map_or_else(|| "unknown".into(), |code| code.to_string());
+    let stopped = format!(
+        "mise stopped before the install finished and reported no error (exit code {code})"
+    );
+    if output.is_empty() {
+        stopped
+    } else {
+        format!("{stopped}. Its last output:\n{output}")
     }
 }
 
@@ -647,10 +697,16 @@ fn mise_store_dir() -> Result<PathBuf, WhichcraftError> {
 }
 
 fn download_mise_zip() -> Result<Vec<u8>, WhichcraftError> {
-    Ok(reqwest::blocking::get(pins::mise_download_url())
-        .map_err(|e| WhichcraftError::InvalidInput(format!("download mise: {e}")))?
+    fetch_body(pins::mise_download_url())
+}
+
+fn fetch_body(url: impl reqwest::IntoUrl) -> Result<Vec<u8>, WhichcraftError> {
+    let failed = |e: reqwest::Error| WhichcraftError::Mise(format!("Could not download mise: {e}"));
+    Ok(reqwest::blocking::get(url)
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(failed)?
         .bytes()
-        .map_err(|e| WhichcraftError::InvalidInput(format!("read mise body: {e}")))?
+        .map_err(failed)?
         .to_vec())
 }
 
@@ -672,51 +728,49 @@ fn verified_mise(
             return Ok(exe);
         }
         std::fs::remove_file(&exe)
-            .map_err(|e| WhichcraftError::InvalidInput(format!("remove damaged mise.exe: {e}")))?;
+            .map_err(|e| WhichcraftError::Mise(format!("remove damaged mise.exe: {e}")))?;
     }
 
     let zip_bytes = fetch_zip()?;
     if sha256_hex(&zip_bytes) != pins.zip_sha256 {
-        return Err(WhichcraftError::InvalidInput(
+        return Err(WhichcraftError::Mise(
             "mise download SHA256 mismatch".into(),
         ));
     }
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
-        .map_err(|e| WhichcraftError::InvalidInput(format!("zip: {e}")))?;
+        .map_err(|e| WhichcraftError::Mise(format!("zip: {e}")))?;
     let mut exe_bytes = Vec::new();
     let mut found = false;
     for i in 0..archive.len() {
         let mut file = archive
             .by_index(i)
-            .map_err(|e| WhichcraftError::InvalidInput(format!("zip entry: {e}")))?;
+            .map_err(|e| WhichcraftError::Mise(format!("zip entry: {e}")))?;
         let name = file
             .name()
-            .map_err(|e| WhichcraftError::InvalidInput(format!("zip entry name: {e}")))?;
+            .map_err(|e| WhichcraftError::Mise(format!("zip entry name: {e}")))?;
         if name.ends_with("/mise.exe") || name == "mise.exe" {
             std::io::Read::read_to_end(&mut file, &mut exe_bytes)
-                .map_err(|e| WhichcraftError::InvalidInput(format!("extract mise: {e}")))?;
+                .map_err(|e| WhichcraftError::Mise(format!("extract mise: {e}")))?;
             found = true;
             break;
         }
     }
     if !found {
-        return Err(WhichcraftError::InvalidInput(
-            "mise.exe not found in zip".into(),
-        ));
+        return Err(WhichcraftError::Mise("mise.exe not found in zip".into()));
     }
     if sha256_hex(&exe_bytes) != pins.exe_sha256 {
-        return Err(WhichcraftError::InvalidInput(
+        return Err(WhichcraftError::Mise(
             "extracted mise.exe SHA256 mismatch".into(),
         ));
     }
 
     std::fs::create_dir_all(dir)
-        .map_err(|e| WhichcraftError::InvalidInput(format!("create mise dir: {e}")))?;
+        .map_err(|e| WhichcraftError::Mise(format!("create mise dir: {e}")))?;
     let partial = dir.join("mise.exe.partial");
     std::fs::write(&partial, &exe_bytes)
-        .map_err(|e| WhichcraftError::InvalidInput(format!("write mise: {e}")))?;
+        .map_err(|e| WhichcraftError::Mise(format!("write mise: {e}")))?;
     std::fs::rename(&partial, &exe)
-        .map_err(|e| WhichcraftError::InvalidInput(format!("move mise into place: {e}")))?;
+        .map_err(|e| WhichcraftError::Mise(format!("move mise into place: {e}")))?;
     Ok(exe)
 }
 
@@ -752,6 +806,7 @@ mod tests {
             self.calls.lock().unwrap().push(key.clone());
             Ok(MiseOutput {
                 success: !self.failing.contains(&key),
+                code: Some(1),
                 stdout: self
                     .replies
                     .get(&key)
@@ -807,6 +862,59 @@ mod tests {
             install_failure("failed to write the download state file"),
             MiseInstallFailure::Other
         );
+    }
+
+    #[test]
+    fn an_install_that_just_stops_says_so_instead_of_showing_the_banner() {
+        let banner = "mise by @jdx – installing 1 tool\n";
+        assert_eq!(
+            install_failure_message(banner, Some(1)),
+            "mise stopped before the install finished and reported no error (exit code 1)"
+        );
+        let with_output = install_failure_message(&format!("{banner}python 3.13 extract\n"), None);
+        assert!(with_output.contains("exit code unknown"), "{with_output}");
+        assert!(with_output.ends_with("Its last output:\npython 3.13 extract"));
+        // An error mise reported itself is the explanation, without the banner.
+        assert_eq!(
+            install_failure_message(&format!("{banner}mise ERROR disk full\n"), Some(1)),
+            "mise ERROR disk full"
+        );
+    }
+
+    #[test]
+    fn only_installs_end_with_the_app() {
+        assert!(ends_with_app(&["install", "node@22.12.0"]));
+        assert!(!ends_with_app(&["uninstall", "node@22.12.0"]));
+        assert!(!ends_with_app(&["plugins", "install", "flutter", "url"]));
+    }
+
+    #[test]
+    fn a_failed_mise_download_is_not_called_invalid_input() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let offline = format!("http://{}/mise.zip", closed.local_addr().unwrap());
+        drop(closed);
+        let error = fetch_body(offline).unwrap_err().to_string();
+        assert!(error.starts_with("Could not download mise: "), "{error}");
+    }
+
+    #[test]
+    fn a_missing_mise_release_is_a_failed_download_not_a_bad_hash() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mise.zip", server.local_addr().unwrap());
+        let answer = std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let _ = stream.read(&mut [0; 1024]);
+            stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let error = fetch_body(url).unwrap_err().to_string();
+        answer.join().unwrap();
+        assert!(error.starts_with("Could not download mise: "), "{error}");
+        assert!(error.contains("404"), "{error}");
     }
 
     fn put_mise(root: &Path, version: &str) -> PathBuf {
@@ -1156,6 +1264,7 @@ mod tests {
             }
             Ok(MiseOutput {
                 success,
+                code: Some(i32::from(!success)),
                 stdout: stdout.into_bytes(),
                 stderr: b"module 'metadata' not found".to_vec(),
             })

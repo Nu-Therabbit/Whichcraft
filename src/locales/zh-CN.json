@@ -804,6 +804,8 @@
       "removed": "已移除。",
       "cancelled": "卸载程序已取消。没有移除任何内容；已应用的切换仍然保留。",
       "incomplete": "卸载程序已完成，但文件夹仍然存在：{{path}}",
+      "recycle_leftover": "将文件夹移到回收站",
+      "leftover_refused": "Whichcraft 不会将其移到回收站：{{reason}}。你可以自行删除。",
       "open_folder": "打开文件夹",
       "unfinished": "Whichcraft 在移除 {{name}}（{{path}}）时关闭了，因此无法确定结果。请检查文件夹，然后重新扫描。",
       "rescan": "重新扫描并关闭",

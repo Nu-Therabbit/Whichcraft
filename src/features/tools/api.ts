@@ -51,6 +51,7 @@ export interface ToolsApi {
     root: string,
     replacement: ToolApplyPlan | null,
   ) => Promise<UninstallOutcome>;
+  recycleLeftover: (tool: ToolKind, root: string) => Promise<UninstallOutcome>;
   unfinishedUninstalls: () => Promise<UnfinishedUninstall[]>;
   dismissUnfinishedUninstall: (id: string) => Promise<void>;
   updateCandidates: (tool: ToolKind) => Promise<UpdateCandidate[]>;

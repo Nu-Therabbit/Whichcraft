@@ -284,6 +284,116 @@ describe("tools effects", () => {
     expect(h.state.installations[0]?.root).toBe("C:\\new");
   });
 
+  it("offers the leftover folder only once another write is accepted", async () => {
+    const { runtime, coordination } = updateRuntime({
+      planUninstall: vi.fn(async () => uninstallPlanFor(jdk21, { needsReplacement: false })),
+      uninstall: vi.fn(async () => ({ status: "incomplete", remaining: "C:\\jdk21", leftover: { kind: "recyclable" } })),
+      recycleLeftover: vi.fn(async () => ({ status: "removed" })),
+      listProfiles: vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return [];
+      }),
+    });
+    const h = harness(runtime, { installations: [jdk21] });
+    const choice = { replacementRoot: null, repoint: false };
+    h.dispatch({ type: "planUninstall", root: "C:\\jdk21" });
+    await h.settle();
+    h.dispatch({ type: "confirmUninstall", ...choice });
+    // A click is a task of its own, so the earliest one lands right after the button appears. It must
+    // not be turned away by the write that is ending.
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+    do await nextTask();
+    while (h.state.uninstall.busy);
+    expect(coordination.checkToolsWriteAllowed().ok).toBe(true);
+    h.dispatch({ type: "recycleLeftover", ...choice });
+    await h.settle();
+    expect(h.state.error).toBeNull();
+    expect(h.state.uninstall.outcome).toEqual({ status: "removed" });
+  });
+
+  describe.each(["confirmUninstall", "recycleLeftover"] as const)("the readback after an incomplete %s", (step) => {
+    const left = { status: "incomplete" as const, remaining: "C:\\jdk21", leftover: { kind: "recyclable" as const } };
+    const choice = { replacementRoot: null, repoint: false };
+
+    /** Runs up to `step`, which leaves the folder; `onReadback` then runs inside its readback. */
+    async function runStep(onReadback: () => Promise<never[]>) {
+      let reading = false;
+      const { runtime } = updateRuntime({
+        planUninstall: vi.fn(async () => uninstallPlanFor(jdk21, { needsReplacement: false })),
+        uninstall: vi.fn(async () => left),
+        recycleLeftover: vi.fn(async () => left),
+        listProfiles: vi.fn(async () => (reading ? onReadback() : [])),
+      });
+      const h = harness(runtime, { installations: [jdk21] });
+      h.dispatch({ type: "planUninstall", root: "C:\\jdk21" });
+      await h.settle();
+      if (step === "recycleLeftover") {
+        h.dispatch({ type: "confirmUninstall", ...choice });
+        await h.settle();
+      }
+      reading = true;
+      h.dispatch({ type: step, ...choice });
+      return h;
+    }
+
+    it("does not leave uninstall busy when the tool changes meanwhile", async () => {
+      let readbackStarted!: () => void;
+      let finishReadback!: () => void;
+      const started = new Promise<void>((resolve) => { readbackStarted = resolve; });
+      const gate = new Promise<void>((resolve) => { finishReadback = resolve; });
+      const h = await runStep(async () => {
+        readbackStarted();
+        await gate;
+        return [];
+      });
+      await started;
+      expect(h.state.uninstall.busy).toBe(true);
+      h.dispatch({ type: "selectTool", tool: "node" });
+      finishReadback();
+      await h.settle();
+      expect(h.state.tool).toBe("node");
+      expect(h.state.uninstall.busy).toBe(false);
+    });
+
+    it("still shows the result when reading back fails", async () => {
+      const h = await runStep(async () => { throw new Error("profiles.json is damaged"); });
+      await h.settle();
+      expect(h.state.uninstall).toMatchObject({ busy: false, outcome: left });
+      expect(h.state.error).toContain("profiles.json is damaged");
+    });
+  });
+
+  it("recycles only an offered leftover folder, then moves the profiles", async () => {
+    const left = { status: "incomplete" as const, remaining: "C:\\jdk21" };
+    const uninstall = vi.fn();
+    uninstall.mockResolvedValueOnce({ ...left, leftover: { kind: "refused", reason: "still registered", retry: false } });
+    uninstall.mockResolvedValueOnce({ ...left, leftover: { kind: "recyclable" } });
+    const recycleLeftover = vi.fn(async () => ({ status: "removed" as const }));
+    const { api, runtime } = updateRuntime({
+      planUninstall: vi.fn(async () => uninstallPlanFor(jdk21, { needsReplacement: false })),
+      uninstall,
+      recycleLeftover,
+    });
+    const h = harness(runtime, { installations: [jdk21] });
+    const choice = { replacementRoot: jdk21new.root, repoint: true };
+    h.dispatch({ type: "planUninstall", root: "C:\\jdk21" });
+    await h.settle();
+    h.dispatch({ type: "confirmUninstall", ...choice });
+    await h.settle();
+    h.dispatch({ type: "recycleLeftover", ...choice });
+    await h.settle();
+    expect(recycleLeftover).not.toHaveBeenCalled();
+
+    h.dispatch({ type: "confirmUninstall", ...choice });
+    await h.settle();
+    expect(api.repointProfiles).not.toHaveBeenCalled();
+    h.dispatch({ type: "recycleLeftover", ...choice });
+    await h.settle();
+    expect(recycleLeftover).toHaveBeenCalledExactlyOnceWith("java", "C:\\jdk21");
+    expect(api.repointProfiles).toHaveBeenCalledWith(jdk21, jdk21new);
+    expect(h.state.uninstall).toMatchObject({ busy: false, plan: null, outcome: { status: "removed" } });
+  });
+
   it("clears uninstall.busy when a late uninstall is dropped after switching tools", async () => {
     const shown = planFor(jdk21new, { planId: "shown" });
     const node = inst("node", "22.0.0", "C:\\node", { selected: true, effective: true });

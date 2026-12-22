@@ -26,7 +26,8 @@ use crate::whichcraft::application::tool_inventory::{
 };
 use crate::whichcraft::application::undo::{undo_last_apply, UndoResult};
 use crate::whichcraft::application::uninstall::{
-    dismiss_unfinished_uninstall, plan_uninstall, protected_folders, unfinished_uninstalls,
+    dismiss_unfinished_uninstall, folder_refusal, in_use_reason, leftover_installation,
+    plan_uninstall, protected_folders, recycle_leftover, result_on_disk, unfinished_uninstalls,
     uninstall, PlanInputs, UninstallPlan, UninstallPorts,
 };
 use crate::whichcraft::application::update::{install_and_plan, UpdateResult};
@@ -36,13 +37,17 @@ use crate::whichcraft::domain::profiles::{
     ProfileMatchStatus, ToolProfile,
 };
 use crate::whichcraft::domain::settings::WhichcraftSettings;
-use crate::whichcraft::domain::uninstall::{UninstallOutcome, UninstallRecord};
+use crate::whichcraft::domain::uninstall::{
+    LeftoverFolder, UninstallMethod, UninstallOutcome, UninstallRecord,
+};
 use crate::whichcraft::domain::versions::{
     estimated_disk_bytes, update_candidates, RemoteVersion, UpdateCandidate,
 };
 use crate::whichcraft::domain::{ToolApplyPlan, ToolInstallation, ToolInstallationView, ToolKind};
 use crate::whichcraft::ports::elevator::Elevator;
-use crate::whichcraft::ports::installer_catalog::InstallerCatalogSource;
+use crate::whichcraft::ports::installer_catalog::{
+    owning_entry, InstallerCatalog, InstallerCatalogSource,
+};
 use crate::whichcraft::ports::installer_lifecycle::{InstallerLifecycle, MiseStatus};
 use crate::whichcraft::ports::machine::Machine;
 use crate::whichcraft::ports::operation_ids::OperationIds;
@@ -52,6 +57,7 @@ use crate::whichcraft::ports::store::Store;
 use crate::whichcraft::ports::tool_manager::{ToolManager, ToolManagers};
 use crate::whichcraft::ports::uninstaller::Uninstaller;
 use crate::whichcraft::ports::usage_probe::UsageProbe;
+use crate::whichcraft::tools::paths_equal;
 
 const ALL_TOOLS: [ToolKind; 6] = [
     ToolKind::Java,
@@ -462,22 +468,13 @@ impl<B: EnvBackend> App<B> {
                 WhichcraftError::InvalidInput(format!("unknown {tool:?} root: {}", root.display()))
             })?;
         let catalog = self.catalogs.load()?;
-        let entry =
-            crate::whichcraft::ports::installer_catalog::owning_entry(&*catalog, tool, root)?;
+        let entry = owning_entry(&*catalog, tool, root)?;
         let settings = self.store.settings()?;
         // Only a plain folder (no registered uninstaller) needs every other tool's roots for Q26.
         let mut other_tool_roots = Vec::new();
         if entry.is_none() {
             for other in ALL_TOOLS.into_iter().filter(|t| *t != tool) {
-                let list = list_tool_installations(
-                    &self.env,
-                    &*self.store,
-                    &*self.machine,
-                    &*catalog,
-                    other,
-                    None,
-                )?;
-                other_tool_roots.extend(list.into_iter().map(|v| v.installation.root));
+                other_tool_roots.extend(self.roots_of(&*catalog, other)?);
             }
         }
         plan_uninstall(
@@ -523,7 +520,139 @@ impl<B: EnvBackend> App<B> {
             },
         );
         self.catalogs.invalidate();
-        outcome
+        let mut outcome = outcome?;
+        if let UninstallOutcome::Incomplete {
+            remaining,
+            leftover,
+        } = &mut outcome
+        {
+            // The removal is already recorded, so failing to decide this only drops the offer.
+            if matches!(plan.method, UninstallMethod::Uninstaller { .. }) {
+                *leftover = self.judge_leftover(tool, remaining).ok();
+            }
+        }
+        Ok(outcome)
+    }
+
+    fn roots_of(
+        &self,
+        catalog: &dyn InstallerCatalog,
+        tool: ToolKind,
+    ) -> Result<Vec<PathBuf>, WhichcraftError> {
+        let list =
+            list_tool_installations(&self.env, &*self.store, &*self.machine, catalog, tool, None)?;
+        Ok(list.into_iter().map(|v| v.installation.root).collect())
+    }
+
+    /// Applies the plain-folder conditions (Q26) to a folder an uninstaller left behind (R-5).
+    fn judge_leftover(
+        &self,
+        tool: ToolKind,
+        root: &Path,
+    ) -> Result<LeftoverFolder, WhichcraftError> {
+        let refused = |reason: String, retry: bool| Ok(LeftoverFolder::Refused { reason, retry });
+        let catalog = self.catalogs.load()?;
+        // While its uninstall entry is there it is not a plain folder: some uninstallers carry on
+        // from a copy of themselves after the first process ends.
+        if let Some(entry) = owning_entry(&*catalog, tool, root)? {
+            return refused(
+                format!(
+                    "{} is still registered as installed; finish its uninstaller, then try again",
+                    entry.display_name
+                ),
+                true,
+            );
+        }
+        // It was switched away from before the uninstaller ran, but may have been switched back.
+        let views = self.list_tools(tool)?;
+        if views
+            .iter()
+            .any(|v| paths_equal(&v.installation.root, root) && (v.effective || v.selected))
+        {
+            return refused(
+                "it is selected or on PATH again; switch to another installation first".into(),
+                true,
+            );
+        }
+        let mut roots: Vec<PathBuf> = views.into_iter().map(|v| v.installation.root).collect();
+        for other in ALL_TOOLS.into_iter().filter(|t| *t != tool) {
+            roots.extend(self.roots_of(&*catalog, other)?);
+        }
+        if let Some(reason) = folder_refusal(
+            &*self.machine,
+            tool,
+            root,
+            &self.store.settings()?.scan_roots,
+            &roots,
+            &protected_folders(&*self.machine),
+        ) {
+            return refused(reason, false);
+        }
+        if let Some(reason) = in_use_reason(&self.usage.probe(tool, root)?) {
+            return refused(reason, true);
+        }
+        Ok(LeftoverFolder::Recyclable)
+    }
+
+    /// Moves a folder an uninstaller left behind to the Recycle Bin, after checking every
+    /// condition again. Only a folder whose last recorded uninstall left it behind is accepted.
+    /// Whatever stops it is reported as the folder still being there, so the UI keeps offering
+    /// to open it.
+    pub fn recycle_leftover(
+        &self,
+        tool: ToolKind,
+        root: &Path,
+    ) -> Result<UninstallOutcome, WhichcraftError> {
+        let _guard = INSTALLATION_WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let still_there = |leftover| {
+            Ok(UninstallOutcome::Incomplete {
+                remaining: root.to_path_buf(),
+                leftover: Some(leftover),
+            })
+        };
+        let Some(installation) = leftover_installation(&*self.store, tool, root)? else {
+            return Ok(UninstallOutcome::Blocked {
+                reason: "no uninstaller left this folder behind".into(),
+            });
+        };
+        // Its uninstaller, or the user, may have finished the job in the meantime.
+        if result_on_disk(&*self.machine, root) == UninstallOutcome::Removed {
+            return Ok(UninstallOutcome::Removed);
+        }
+        self.catalogs.invalidate();
+        let judged = self.judge_leftover(tool, root)?;
+        if judged != LeftoverFolder::Recyclable {
+            return still_there(judged);
+        }
+        let now = self.machine.probe(tool, root, false);
+        if !now.is_some_and(|now| {
+            now.version == installation.version && now.vendor == installation.vendor
+        }) {
+            return still_there(LeftoverFolder::Refused {
+                reason: "a different installation is in this folder now".into(),
+                retry: false,
+            });
+        }
+        let outcome = recycle_leftover(
+            installation,
+            &*self.store,
+            &*self.ids,
+            &*self.machine,
+            &*self.uninstaller,
+        );
+        self.catalogs.invalidate();
+        let reason = match outcome {
+            Ok(UninstallOutcome::Incomplete { .. }) => "part of it could not be moved".into(),
+            Ok(outcome) => return Ok(outcome),
+            Err(WhichcraftError::InvalidInput(message)) => message,
+            Err(error) => error.to_string(),
+        };
+        still_there(LeftoverFolder::Refused {
+            reason,
+            retry: true,
+        })
     }
 
     pub fn unfinished_uninstalls(&self) -> Result<Vec<UninstallRecord>, WhichcraftError> {

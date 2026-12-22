@@ -8,7 +8,7 @@ import { configureProductionServices } from "../../composition/createProductionS
 import { createWriteCoordinator, type WriteCoordinatorFacade } from "../../coordination/createWriteCoordinator";
 import { WriteCoordinatorProvider } from "../../coordination/WriteCoordinatorContext";
 import type { InvalidationScope } from "../../coordination/types";
-import type { UninstallPlan } from "../tools/types";
+import type { UninstallOutcome, UninstallPlan } from "../tools/types";
 import { fakeToolsRuntime, inst, planFor } from "../../test/toolsTestHarness";
 import { DesktopShellApp } from "./DesktopShellApp";
 
@@ -322,6 +322,59 @@ describe("desktop shell uninstall", () => {
     await planUninstallForRoot(user, details, "C:\\jdk21");
     await user.click(within(await openedUninstallPlanSection()).getByRole("button", { name: /^uninstall$/i }));
     expect(await screen.findByText(/uninstaller was cancelled/i)).toBeInTheDocument();
+  });
+
+  describe("the notice of an earlier switch", () => {
+    /** Switches Java 21 to 17 from the sheet, then uninstalls 17 with 21 as its replacement. */
+    async function switchThenUninstall(outcome: UninstallOutcome) {
+      let current = "C:\\jdk21";
+      const installed = [effective, replacement];
+      const list = () => installed.map((i) => ({ ...i, effective: i.root === current, selected: i.root === current }));
+      renderShell({
+        listToolInstallations: async (tool: string) => (tool === "java" ? list() : []),
+        planToolApply: async (_tool: string, root: string) =>
+          planFor(root === "C:\\jdk17" ? replacement : effective, { planId: `to-${root}` }),
+        applyToolPlan: async (reviewed: { planId: string }) => {
+          current = "C:\\jdk17";
+          return { planId: reviewed.planId, stale: false, needsElevation: false };
+        },
+        planUninstall: async () => uninstallPlan({ installation: replacement, replacements: [effective] }),
+        uninstall: async () => {
+          if (outcome.status !== "blocked") current = "C:\\jdk21";
+          if (outcome.status === "removed") installed.pop();
+          return outcome;
+        },
+      });
+      const user = userEvent.setup();
+      const details = await openJavaDetail(user);
+      await user.click(await screen.findByRole("button", { name: /Switch to Eclipse Adoptium 17\.0\.2/i }));
+      await user.click(await screen.findByRole("button", { name: /^Apply plan$/i }));
+      await within(details).findByText(/New processes now get Java 17\.0\.2/i);
+      await planUninstallForRoot(user, details, "C:\\jdk17");
+      const section = await openedUninstallPlanSection();
+      await user.selectOptions(within(section).getByRole("combobox"), "C:\\jdk21");
+      const confirm = within(section).getByRole("button", { name: /^uninstall$/i });
+      await waitFor(() => expect(confirm).toBeEnabled());
+      await user.click(confirm);
+      return details;
+    }
+
+    it.each([{ status: "removed" }, { status: "cancelled" }] as UninstallOutcome[])(
+      "goes away once an uninstall switched to its replacement: $status",
+      async (outcome) => {
+        const details = await switchThenUninstall(outcome);
+        await screen.findByText(outcome.status === "removed" ? /^Removed\.$/ : /uninstaller was cancelled/i);
+        await waitFor(() =>
+          expect(within(details).queryByText(/new processes (now|don't) get/i)).not.toBeInTheDocument(),
+        );
+      },
+    );
+
+    it("stays when the uninstall was blocked before switching anything", async () => {
+      const details = await switchThenUninstall({ status: "blocked", reason: "in use" });
+      await screen.findByText(/Not removed: in use/);
+      expect(within(details).getByText(/New processes now get Java 17\.0\.2/i)).toBeInTheDocument();
+    });
   });
 
   it("shows incomplete uninstall outcome with open-folder action", async () => {
