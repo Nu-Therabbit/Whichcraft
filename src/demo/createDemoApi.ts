@@ -370,6 +370,11 @@ export function createDemoApi(
         ],
       },
     ],
+    getKnownToolVersions: async () => [
+      { path: "C:\\Users\\demo\\.cargo\\bin\\rustc.exe", version: { status: "notRead", reason: "unsupported" } },
+      { path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe", version: { status: "read", version: "1.36.1" } },
+      { path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe", version: { status: "read", version: "1.34.2" } },
+    ],
     getWhichcraftSettings: async () => ({
       installStore: "C:\\Users\\demo\\AppData\\Local\\Whichcraft\\installs",
       scanRoots: [],

@@ -15,6 +15,7 @@ export function fakeApi(overrides: Partial<WhichcraftApi>): WhichcraftApi {
   const base = {
     otherTools: vi.fn(async () => []),
     getKnownTools: vi.fn(async () => []),
+    getKnownToolVersions: vi.fn(async () => []),
     configurationOperation: vi.fn(async () => null),
     getEnvVars: vi.fn(async () => []),
     getUnsupportedEnvValues: vi.fn(async () => []),

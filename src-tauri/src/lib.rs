@@ -174,6 +174,7 @@ pub fn run() {
             commands::whichcraft::whichcraft_android_inventory,
             commands::whichcraft::whichcraft_msvc_inventory,
             commands::whichcraft::whichcraft_known_tools,
+            commands::whichcraft::whichcraft_known_tool_versions,
             commands::whichcraft::whichcraft_plan_uninstall,
             commands::whichcraft::whichcraft_uninstall,
             commands::whichcraft::whichcraft_recycle_leftover,

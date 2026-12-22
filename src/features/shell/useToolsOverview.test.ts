@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createWriteCoordinator } from "../../coordination/createWriteCoordinator";
 import type { EnvironmentApi } from "../environment/api";
 import type { ToolsApi } from "../tools/api";
-import type { KnownTool, ToolInstallationView } from "../tools/types";
+import type { CopyVersion, KnownTool, ToolInstallationView } from "../tools/types";
 import { inst } from "../../test/toolsTestHarness";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 import { useToolsOverview } from "./useToolsOverview";
@@ -56,6 +56,7 @@ function makeTools(overrides: Partial<ToolsApi> = {}): ToolsApi {
     })),
     getMsvcInventory: vi.fn(async () => ({ instances: [], windowsSdks: [] })),
     getKnownTools: vi.fn(async () => []),
+    getKnownToolVersions: vi.fn(async () => []),
     ...overrides,
   } as ToolsApi;
 }
@@ -290,6 +291,39 @@ describe("useToolsOverview rescan identity", () => {
     });
   });
 
+  it("asks for versions once the newest list is known and drops an older answer", async () => {
+    const tool: KnownTool = {
+      id: "gh",
+      name: "GitHub CLI",
+      commands: ["gh"],
+      effective: { path: "C:\\gh.exe", directory: "C:\\", target: null },
+      shadowed: [],
+    };
+    const answer = (version: string): CopyVersion[] => [{ path: "C:\\gh.exe", version: { status: "read", version } }];
+    let finishFirst!: (value: CopyVersion[]) => void;
+    const getKnownToolVersions = vi
+      .fn<() => Promise<CopyVersion[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValue(answer("2.0.0"));
+    const toolsApi = makeTools({ getKnownTools: vi.fn(async () => [tool]), getKnownToolVersions });
+    const environment = makeEnvironment({ getSelectedAccount: async () => null });
+    const { result } = renderHook(() => useToolsOverview(toolsApi, environment));
+    await waitFor(() => expect(getKnownToolVersions).toHaveBeenCalledTimes(1));
+    expect(result.current.known).toMatchObject({ tools: [tool], versions: null });
+    await act(() => result.current.rescan());
+    await waitFor(() => expect(result.current.known.versions).toEqual({ "C:\\gh.exe": { status: "read", version: "2.0.0" } }));
+    await act(async () => finishFirst(answer("1.0.0")));
+    expect(result.current.known.versions).toEqual({ "C:\\gh.exe": { status: "read", version: "2.0.0" } });
+  });
+
+  it("does not ask for versions when no known tool is on PATH", async () => {
+    const tools = makeTools();
+    const environment = makeEnvironment({ getSelectedAccount: async () => null });
+    const { result } = renderHook(() => useToolsOverview(tools, environment));
+    await waitFor(() => expect(result.current.rescanning).toBe(false));
+    expect(tools.getKnownToolVersions).not.toHaveBeenCalled();
+  });
+
   it("keeps the newest known tools when an older read finishes last", async () => {
     const known = (id: string): KnownTool => ({
       id,
@@ -310,7 +344,7 @@ describe("useToolsOverview rescan identity", () => {
     await act(() => result.current.rescan());
     await waitFor(() => expect(result.current.known.tools).toEqual([known("new")]));
     await act(async () => finishFirst([known("old")]));
-    expect(result.current.known).toEqual({ tools: [known("new")], loading: false, error: null });
+    expect(result.current.known).toMatchObject({ tools: [known("new")], loading: false, error: null });
   });
 
   it("surfaces account read failures instead of assuming local context", async () => {

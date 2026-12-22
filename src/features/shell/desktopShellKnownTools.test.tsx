@@ -8,7 +8,7 @@ import { UndoProvider } from "../../contexts/UndoContext";
 import type { WhichcraftApi } from "../../contracts";
 import { WriteCoordinatorProvider } from "../../coordination/WriteCoordinatorContext";
 import { fakeApi, inst } from "../../test/toolsTestHarness";
-import type { KnownTool } from "../tools/types";
+import type { CopyVersion, KnownTool, VersionNotReadReason } from "../tools/types";
 import { DesktopShellApp } from "./DesktopShellApp";
 
 const rust: KnownTool = {
@@ -112,6 +112,55 @@ describe("known tools on the Developer tools page", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: /search tools/i }), "cargo");
     expect(screen.queryByText("No tools match your search.")).not.toBeInTheDocument();
     expect(within(await section()).getByText(shown)).toBeInTheDocument();
+  });
+
+  it("shows the paths first and each copy's own version when it arrives", async () => {
+    let answer!: (value: CopyVersion[]) => void;
+    show({
+      getKnownTools: async () => [rust, gh],
+      getKnownToolVersions: () => new Promise((resolve) => { answer = resolve; }),
+    });
+    const region = await section();
+    const row = async (name: string) => (await within(region).findByText(name)).closest("li") as HTMLElement;
+    expect(await row("GitHub CLI")).toHaveTextContent("C:\\all\\gh.exe");
+    expect(await row("GitHub CLI")).toHaveTextContent("Reading version…");
+    answer([
+      { path: "C:\\cargo\\rustc.exe", version: { status: "notRead", reason: "unsupported" } },
+      { path: "C:\\all\\gh.exe", version: { status: "read", version: "2.108.0" } },
+      { path: "C:\\mine\\gh.exe", version: { status: "read", version: "2.60.1" } },
+    ]);
+    expect(await within(region).findByText("2.108.0")).toBeInTheDocument();
+    expect(await row("GitHub CLI")).toHaveTextContent(/Shadowed.*C:\\mine\\gh\.exe.*2\.60\.1/);
+    expect(await row("Rust")).toHaveTextContent("Version not read yet");
+    expect(region).not.toHaveTextContent("Reading version…");
+  });
+
+  it.each<[VersionNotReadReason, RegExp]>([
+    ["notExe", /only runs \.exe files/],
+    ["windowsApps", /WindowsApps/],
+    ["downloads", /could download/],
+    ["failed", /could not be read/],
+  ])("says why a version is missing: %s", async (reason, text) => {
+    show({
+      getKnownTools: async () => [gh],
+      getKnownToolVersions: async () => [
+        { path: gh.effective.path, version: { status: "notRead", reason } },
+        { path: gh.shadowed[0].path, version: { status: "read", version: "2.60.1" } },
+      ],
+    });
+    expect(await within(await section()).findByText(text)).toBeInTheDocument();
+    expect(within(await section()).getByText("2.60.1")).toBeInTheDocument();
+  });
+
+  it("keeps the rows and says so when no version could be read at all", async () => {
+    show({
+      getKnownTools: async () => [rust],
+      getKnownToolVersions: async () => {
+        throw new Error("no environment");
+      },
+    });
+    expect(await within(await section()).findByText(/could not be read/)).toBeInTheDocument();
+    expect(within(await section()).getByText("C:\\cargo\\rustc.exe")).toBeInTheDocument();
   });
 
   it("says when nothing was found", async () => {

@@ -75,9 +75,18 @@ export function useToolsOverview(
       dispatch({ type: "knownToolsStarted" });
       try {
         const found = await tools.getKnownTools();
-        if (generation === requestId.current) dispatch({ type: "knownToolsRead", tools: found });
+        if (generation !== requestId.current) return;
+        dispatch({ type: "knownToolsRead", tools: found });
+        if (found.length === 0) return;
       } catch (err) {
         if (generation === requestId.current) dispatch({ type: "knownToolsFailed", error: String(err) });
+        return;
+      }
+      try {
+        const versions = await tools.getKnownToolVersions();
+        if (generation === requestId.current) dispatch({ type: "knownVersionsRead", versions });
+      } catch {
+        if (generation === requestId.current) dispatch({ type: "knownVersionsFailed" });
       }
     },
     [tools],

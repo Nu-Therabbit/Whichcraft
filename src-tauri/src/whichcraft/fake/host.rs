@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::error::WhichcraftError;
 use crate::whichcraft::ports::elevator::{ElevatedOutcome, ElevatedRequest, Elevator};
@@ -42,6 +43,21 @@ pub struct FakeProcessRunner {
     pub spawned: Mutex<Vec<ProcessSpec>>,
     pub opened: Mutex<Vec<PathBuf>>,
     pub environment: HashMap<String, String>,
+    /// What each program prints; a program that is not here fails.
+    pub replies: Mutex<HashMap<String, String>>,
+    /// Every `output_within` call with its limit.
+    pub asked: Mutex<Vec<(ProcessSpec, Duration)>>,
+    /// How long each `output_within` call takes, and the most that ran at once.
+    pub delay: Duration,
+    pub running: Mutex<(usize, usize)>,
+    pub no_empty_folder: bool,
+}
+
+impl FakeProcessRunner {
+    pub fn reply(&self, program: &str, stdout: &str) {
+        let mut replies = self.replies.lock().unwrap();
+        replies.insert(program.to_ascii_lowercase(), stdout.into());
+    }
 }
 
 impl ProcessRunner for Arc<FakeProcessRunner> {
@@ -51,6 +67,31 @@ impl ProcessRunner for Arc<FakeProcessRunner> {
     }
     fn output(&self, _spec: &ProcessSpec) -> Result<String, WhichcraftError> {
         Ok(String::new())
+    }
+    fn output_within(
+        &self,
+        spec: &ProcessSpec,
+        limit: Duration,
+    ) -> Result<String, WhichcraftError> {
+        self.asked.lock().unwrap().push((spec.clone(), limit));
+        {
+            let mut running = self.running.lock().unwrap();
+            running.0 += 1;
+            running.1 = running.1.max(running.0);
+        }
+        std::thread::sleep(self.delay);
+        self.running.lock().unwrap().0 -= 1;
+        let replies = self.replies.lock().unwrap();
+        replies
+            .get(&spec.program.to_ascii_lowercase())
+            .cloned()
+            .ok_or_else(|| WhichcraftError::InvalidInput(format!("{} failed", spec.program)))
+    }
+    fn empty_folder(&self) -> Result<PathBuf, WhichcraftError> {
+        if self.no_empty_folder {
+            return Err(WhichcraftError::InvalidInput("the folder is in use".into()));
+        }
+        Ok(r"C:\app\empty".into())
     }
     fn fresh_environment(&self) -> Result<HashMap<String, String>, WhichcraftError> {
         Ok(self.environment.clone())

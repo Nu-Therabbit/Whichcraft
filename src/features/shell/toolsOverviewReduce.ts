@@ -1,10 +1,12 @@
 import type {
   AndroidInventory,
+  CopyVersion,
   KnownTool,
   MsvcInventory,
   PythonSupplementalView,
   ToolInstallationView,
   ToolKind,
+  VersionRead,
 } from "../tools/types";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 
@@ -17,7 +19,13 @@ export type ToolOverviewSlice = {
   inFlightRequestId: number;
 };
 
-export type KnownToolsSlice = { tools: KnownTool[]; loading: boolean; error: string | null };
+export type KnownToolsSlice = {
+  tools: KnownTool[];
+  loading: boolean;
+  error: string | null;
+  /** By the copy's path; `null` until they have been read. A copy missing here could not be read. */
+  versions: Record<string, VersionRead> | null;
+};
 
 /** The overview's read model: every tool's inventory, kept apart from the selected-tool store. */
 export type ToolsOverviewModel = {
@@ -54,6 +62,8 @@ export type ToolsOverviewEvent =
   | { type: "knownToolsStarted" }
   | { type: "knownToolsRead"; tools: KnownTool[] }
   | { type: "knownToolsFailed"; error: string }
+  | { type: "knownVersionsRead"; versions: CopyVersion[] }
+  | { type: "knownVersionsFailed" }
   | { type: "toolScanStarted"; tool: ToolKind; generation: number }
   | {
       type: "toolScanned";
@@ -92,7 +102,7 @@ export function initialToolsOverview(): ToolsOverviewModel {
     sdks: { android: null, msvc: null },
     sdkLoading: false,
     sdkIncomplete: false,
-    known: { tools: [], loading: false, error: null },
+    known: { tools: [], loading: false, error: null, versions: null },
   };
 }
 
@@ -147,9 +157,14 @@ export function reduceToolsOverview(
     case "knownToolsStarted":
       return { ...model, known: { ...model.known, loading: true, error: null } };
     case "knownToolsRead":
-      return { ...model, known: { tools: event.tools, loading: false, error: null } };
+      return { ...model, known: { tools: event.tools, loading: false, error: null, versions: null } };
     case "knownToolsFailed":
-      return { ...model, known: { tools: [], loading: false, error: event.error } };
+      return { ...model, known: { tools: [], loading: false, error: event.error, versions: null } };
+    case "knownVersionsRead":
+      return { ...model, known: { ...model.known, versions: Object.fromEntries(event.versions.map((copy) => [copy.path, copy.version])) } };
+    // The rows are useful without versions, so this only leaves every version unread.
+    case "knownVersionsFailed":
+      return { ...model, known: { ...model.known, versions: {} } };
     case "toolScanStarted":
       return withSlice(model, event.tool, {
         ...model.byTool[event.tool],

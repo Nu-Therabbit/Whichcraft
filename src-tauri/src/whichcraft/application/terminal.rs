@@ -202,6 +202,16 @@ mod tests {
             self.ran.lock().unwrap().push(spec.clone());
             Ok(self.stdout.clone())
         }
+        fn output_within(
+            &self,
+            _spec: &ProcessSpec,
+            _limit: std::time::Duration,
+        ) -> Result<String, WhichcraftError> {
+            unreachable!("a shell check has no time limit")
+        }
+        fn empty_folder(&self) -> Result<PathBuf, WhichcraftError> {
+            unreachable!("a shell check runs in the given folder")
+        }
     }
 
     fn fresh_env() -> HashMap<String, String> {

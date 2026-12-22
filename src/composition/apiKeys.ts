@@ -74,6 +74,7 @@ export const TOOLS_API_KEYS = [
   "getAndroidInventory",
   "getMsvcInventory",
   "getKnownTools",
+  "getKnownToolVersions",
   "getRecoveryStatus",
   "resumeApply",
   "rollBackApply",

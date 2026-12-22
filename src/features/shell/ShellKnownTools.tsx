@@ -1,10 +1,32 @@
 import { Button } from "../../components/ui/Button";
 import { useI18n } from "../../hooks/useI18n";
+import type { VersionNotReadReason, VersionRead } from "../tools/types";
 import type { KnownToolsSlice } from "./toolsOverviewReduce";
 import { useKnownToolActions } from "./useKnownToolActions";
 
+const NOT_READ_TEXT = {
+  unsupported: "desktop_shell.known_version_unsupported",
+  notExe: "desktop_shell.known_version_not_exe",
+  windowsApps: "desktop_shell.known_version_windows_apps",
+  downloads: "desktop_shell.known_version_downloads",
+  failed: "desktop_shell.known_version_failed",
+} as const satisfies Record<VersionNotReadReason, string>;
+
+function CopyVersionText({ path, versions }: { path: string; versions: KnownToolsSlice["versions"] }) {
+  const { t } = useI18n();
+  if (!versions) return <span className="text-xs text-muted">{t("desktop_shell.known_version_reading")}</span>;
+  const read: VersionRead = versions[path] ?? { status: "notRead", reason: "failed" };
+  return read.status === "read" ? (
+    <span className="font-mono text-xs" translate="no">
+      {read.version}
+    </span>
+  ) : (
+    <span className="text-xs text-muted">{t(NOT_READ_TEXT[read.reason])}</span>
+  );
+}
+
 /** The known tools a new process finds on PATH: a plain list, so it does not look switchable. */
-export function ShellKnownTools({ known: { tools, loading, error }, onRetry }: { known: KnownToolsSlice; onRetry: () => void }) {
+export function ShellKnownTools({ known: { tools, loading, error, versions }, onRetry }: { known: KnownToolsSlice; onRetry: () => void }) {
   const { t } = useI18n();
   const { notice, send } = useKnownToolActions();
 
@@ -38,8 +60,11 @@ export function ShellKnownTools({ known: { tools, loading, error }, onRetry }: {
           {tools.map((tool) => (
             <li key={tool.id} className="shell-panel-row flex flex-wrap items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1 basis-64">
-                <p className="font-medium" translate="no">
-                  {tool.name}
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-medium" translate="no">
+                    {tool.name}
+                  </span>
+                  <CopyVersionText path={tool.effective.path} versions={versions} />
                 </p>
                 <p className="font-mono text-xs wrap-anywhere" translate="no">
                   {tool.effective.path}
@@ -52,7 +77,8 @@ export function ShellKnownTools({ known: { tools, loading, error }, onRetry }: {
                     <span className="shell-pill shell-pill-warn mr-1.5">{t("check_command.shadowed")}</span>
                     <span className="font-mono" translate="no">
                       {copy.path}
-                    </span>
+                    </span>{" "}
+                    <CopyVersionText path={copy.path} versions={versions} />
                   </p>
                 ))}
               </div>

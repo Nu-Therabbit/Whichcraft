@@ -149,6 +149,17 @@ export interface KnownTool {
   shadowed: CommandCopy[];
 }
 
+/** Why a copy's version was not read; `failed` means it was asked and gave no usable answer. */
+export type VersionNotReadReason = "unsupported" | "notExe" | "windowsApps" | "downloads" | "failed";
+
+export type VersionRead = { status: "read"; version: string } | { status: "notRead"; reason: VersionNotReadReason };
+
+/** The version of the known tool's copy at `path`. */
+export interface CopyVersion {
+  path: string;
+  version: VersionRead;
+}
+
 export interface MsvcInventory {
   instances: { displayName: string; version: string; path: string; msvcToolsets: string[] }[];
   windowsSdks: string[];

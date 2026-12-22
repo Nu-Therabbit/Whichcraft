@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::whichcraft::application::catalog::INSTALLATION_WRITE;
+use crate::whichcraft::application::known_tool_versions::{read_known_tool_versions, CopyVersion};
 use crate::whichcraft::application::known_tools::{find_known_tools, KnownToolView};
 use crate::whichcraft::application::path_cleanup::{build_path_cleanup_plan, PathCleanupPlan};
 use crate::whichcraft::application::profiles::{plan_profile_apply, profile_status};
@@ -454,6 +455,11 @@ impl<B: EnvBackend> App<B> {
     /// The known tools a new process would find on PATH; listed only.
     pub fn known_tools(&self) -> Result<Vec<KnownToolView>, WhichcraftError> {
         find_known_tools(&self.env, &*self.machine)
+    }
+
+    /// The version of every copy `known_tools` lists. Slower, because it runs the tools.
+    pub fn known_tool_versions(&self) -> Result<Vec<CopyVersion>, WhichcraftError> {
+        read_known_tool_versions(&self.env, &*self.machine, &*self.processes)
     }
 
     // --- uninstalling ---

@@ -77,9 +77,12 @@ Perl ของ Git for Windows ไม่ควรขึ้นบนเครื�
 - รันเฉพาะไฟล์ `.exe` ที่พบ ด้วย argument ที่กำหนดในรายการเท่านั้น
 - ไม่รัน `.cmd`, `.bat` หรือไฟล์ใน `WindowsApps` แสดงว่าพบ แต่ไม่ได้อ่านเวอร์ชัน พร้อมเหตุผล Maven, Gradle และ pnpm ที่ติดตั้งผ่าน npm มักอยู่ในกลุ่มนี้
 - เครื่องมือที่อาจดาวน์โหลดหรือติดต่อเครื่องอื่นตอนถูกถาม ต้องปิดพฤติกรรมนั้นด้วย:
-  - pnpm ดาวน์โหลดและรันเวอร์ชันที่ `packageManager` ของโปรเจกต์ระบุเป็นค่าเริ่มต้น ให้ตั้ง `pnpm_config_pm_on_fail=ignore` [5]
+  - pnpm ดาวน์โหลดและรันเวอร์ชันที่ `packageManager` ของโปรเจกต์ระบุเป็นค่าเริ่มต้น ให้ตั้ง `pnpm_config_pm_on_fail=ignore` [5] และ `npm_config_manage_package_manager_versions=false` สำหรับ pnpm 10 [15]
   - pnpm และ Yarn จาก Corepack ก็ดาวน์โหลดเองได้ [6] ตัวเรียกบน Windows เป็น `.cmd` จึงไม่ถูกรันตามกฎข้างบน
   - kubectl ถาม server ด้วยถ้าไม่ระบุ `--client` [7] ให้ใช้ `kubectl version --client`
+  - ไฟล์ `.exe` ใน PATH อาจเป็น shim ของ mise ซึ่งติดตั้งเครื่องมือที่ขาดเองเป็นค่าเริ่มต้น [12] ให้ตั้ง `MISE_AUTO_INSTALL=false` กับทุกคำสั่ง ส่วน aqua ก็ติดตั้งเองเช่นกัน [16] ให้ตั้ง `AQUA_DISABLE_LAZY_INSTALL=true`
+  - ตัวเรียกของ Volta ดาวน์โหลดเวอร์ชันที่ตั้งไว้เองและไม่พบค่าให้ปิด [13] ถ้ามี `volta-shim.exe` อยู่ในโฟลเดอร์เดียวกันจึงไม่รัน และบอกเหตุผล
+  - GitHub CLI ส่ง telemetry และตรวจรุ่นใหม่ได้ [14] ให้ตั้ง `GH_TELEMETRY=false` และ `GH_NO_UPDATE_NOTIFIER=1`
 - รันแบบไม่มีหน้าต่าง ด้วย environment ที่คำนวณใหม่จาก registry และใช้โฟลเดอร์ว่างของแอปเป็น working directory เพื่อไม่ให้ไฟล์ของโปรเจกต์มีผล
 - จำกัด 5 วินาทีต่อคำสั่ง และรันพร้อมกันไม่เกิน 4 ตัว เมื่อหมดเวลาให้หยุด process นั้นและแสดงว่าอ่านไม่ได้ `ProcessRunner::output` ปัจจุบันยังไม่มีการจำกัดเวลา
 - ถ้าข้อความไม่ตรงรูปแบบ ให้แสดงว่าอ่านไม่ได้ ไม่เดาตัวเลข
@@ -180,6 +183,11 @@ Perl ของ Git for Windows ไม่ควรขึ้นบนเครื�
 9. Chocolatey, shim: https://github.com/chocolatey/docs/blob/master/src/content/docs/en-us/features/shim.mdx
 10. winget, โฟลเดอร์ของแพ็กเกจแบบ portable: https://github.com/microsoft/winget-cli/blob/master/doc/Settings.md
 11. .NET, ตำแหน่งติดตั้งใน registry: https://github.com/dotnet/designs/blob/main/accepted/2020/install-locations.md
+12. mise, `auto_install` และ `windows_shim_mode`: https://github.com/jdx/mise/blob/main/settings.toml
+13. Volta, `ensure_fetched` ใน `Platform::checkout`: https://github.com/volta-cli/volta/blob/main/crates/volta-core/src/platform/mod.rs
+14. GitHub CLI, environment variables: https://github.com/cli/cli/blob/trunk/pkg/cmd/root/help_topic.go
+15. pnpm 10, `managePackageManagerVersions`: https://github.com/pnpm/pnpm.io/blob/main/versioned_docs/version-10.x/settings.md
+16. aqua, Lazy Install: https://aquaproj.github.io/docs/reference/lazy-install
 
 ตรวจบนเครื่องนี้:
 
