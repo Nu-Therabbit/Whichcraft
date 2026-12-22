@@ -215,12 +215,30 @@ mod tests {
         assert_eq!(bun.tool_ref.unwrap().backend, "core:bun");
         assert!(bun.unavailable.is_none() && bun.integrated.is_none());
 
-        assert_eq!(reason("claude-code", &["npm:@anthropic-ai/claude-code"]).as_deref(), Some("OtherToolchain"));
-        assert_eq!(reason("black", &["pipx:black"]).as_deref(), Some("UnverifiedSource"));
-        assert_eq!(reason("serf", &["cargo:serf"]).as_deref(), Some("OtherToolchain"));
-        assert_eq!(reason("lua", &["vfox:version-fox/vfox-lua"]).as_deref(), Some("UnpinnedPlugin"));
-        assert_eq!(reason("kotlin", &["asdf:asdf-community/asdf-kotlin"]).as_deref(), Some("UnpinnedPlugin"));
-        assert_eq!(reason("jq", &["aqua:jqlang/jq"]).as_deref(), Some("UnverifiedSource"));
+        assert_eq!(
+            reason("claude-code", &["npm:@anthropic-ai/claude-code"]).as_deref(),
+            Some("OtherToolchain")
+        );
+        assert_eq!(
+            reason("black", &["pipx:black"]).as_deref(),
+            Some("UnverifiedSource")
+        );
+        assert_eq!(
+            reason("serf", &["cargo:serf"]).as_deref(),
+            Some("OtherToolchain")
+        );
+        assert_eq!(
+            reason("lua", &["vfox:version-fox/vfox-lua"]).as_deref(),
+            Some("UnpinnedPlugin")
+        );
+        assert_eq!(
+            reason("kotlin", &["asdf:asdf-community/asdf-kotlin"]).as_deref(),
+            Some("UnpinnedPlugin")
+        );
+        assert_eq!(
+            reason("jq", &["aqua:jqlang/jq"]).as_deref(),
+            Some("UnverifiedSource")
+        );
         assert_eq!(reason("ruby", &["core:ruby"]).as_deref(), Some("Windows"));
         assert_eq!(reason("mystery", &[]).as_deref(), Some("UnverifiedSource"));
     }
@@ -242,7 +260,10 @@ mod tests {
         let java = tool("java", &["core:java"]);
         assert_eq!(java.integrated, Some(ToolKind::Java));
         assert_eq!(java.distributions.first(), Some(&"temurin"));
-        assert!(java.distributions.iter().all(|d| !d.contains("jre") && !d.contains("javafx")));
+        assert!(java
+            .distributions
+            .iter()
+            .all(|d| !d.contains("jre") && !d.contains("javafx")));
 
         let python = tool("python", &["core:python"]);
         assert_eq!(python.distributions, ["cpython", "pypy"]);
@@ -252,7 +273,10 @@ mod tests {
     #[test]
     fn generic_inventory_accepts_only_the_enabled_backends() {
         assert_eq!(generic_inventory_ref("bun").unwrap().backend, "core:bun");
-        assert_eq!(generic_inventory_ref("core:deno").unwrap().backend, "core:deno");
+        assert_eq!(
+            generic_inventory_ref("core:deno").unwrap().backend,
+            "core:deno"
+        );
         assert!(generic_inventory_ref("aqua:jqlang/jq").is_some());
         assert!(generic_inventory_ref("aqua:a/b/c").is_none());
         assert!(generic_inventory_ref("aqua:../evil").is_none());

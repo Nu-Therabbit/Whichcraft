@@ -64,7 +64,9 @@ fn matching_installation<'a>(
 }
 
 impl<B: EnvBackend> App<B> {
-    pub fn catalog_latest(&self) -> Result<std::collections::HashMap<String, String>, WhichcraftError> {
+    pub fn catalog_latest(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, WhichcraftError> {
         self.tools.registry_latest()
     }
 

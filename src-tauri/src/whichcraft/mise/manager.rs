@@ -161,7 +161,9 @@ pub struct MiseToolManager<R: MiseRunner> {
 pub struct MiseToolManagers;
 
 impl crate::whichcraft::ports::tool_manager::ToolManagers for MiseToolManagers {
-    fn registry_latest(&self) -> Result<std::collections::HashMap<String, String>, WhichcraftError> {
+    fn registry_latest(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, WhichcraftError> {
         super::version_index::fetch_latest()
     }
 
@@ -1056,7 +1058,12 @@ mod tests {
         assert_eq!(envs["MISE_NODE_VERSION"], None);
         assert!(!envs.contains_key("PATH"));
         // Every directory mise writes to lives in the store.
-        for key in ["MISE_DATA_DIR", "MISE_CACHE_DIR", "MISE_STATE_DIR", "MISE_CONFIG_DIR"] {
+        for key in [
+            "MISE_DATA_DIR",
+            "MISE_CACHE_DIR",
+            "MISE_STATE_DIR",
+            "MISE_CONFIG_DIR",
+        ] {
             assert!(PathBuf::from(envs[key].as_deref().unwrap()).starts_with(&store));
         }
     }

@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::app::App;
-use crate::whichcraft::ports::machine::Machine;
 use crate::env_store::{EnvBackend, MemBackend};
 use crate::whichcraft::domain::catalog::{
     CatalogInstallRequest, CatalogInstallResult, RegistryEntry,
@@ -19,6 +18,7 @@ use crate::whichcraft::fake::{
     FakeProcessRunner, FakeToolManagers, FakeTools, FakeUsageProbe, MachineUninstaller, MemStore,
     NoInstallerEntries, NoSdks,
 };
+use crate::whichcraft::ports::machine::Machine;
 
 const STORE: &str = r"C:\Users\me\AppData\Local\Whichcraft\installs";
 
@@ -602,7 +602,10 @@ fn a_legacy_python_pin_counts_only_with_root_evidence_in_review_and_repoint() {
 
     // An update moves only the evidenced pin, and writes the target's implementation as vendor.
     let updated = python("CPython", r"C:\nodes\cp2");
-    assert_eq!(w.app.repoint_profiles(&cp, &updated).unwrap(), ["on-cpython"]);
+    assert_eq!(
+        w.app.repoint_profiles(&cp, &updated).unwrap(),
+        ["on-cpython"]
+    );
     let saved = w.app.profiles().unwrap();
     assert_eq!(saved[0].tools[0].vendor, "CPython");
     assert_eq!(
@@ -610,7 +613,10 @@ fn a_legacy_python_pin_counts_only_with_root_evidence_in_review_and_repoint() {
         Some(Path::new(r"C:\nodes\cp2"))
     );
     assert_eq!(saved[1].tools[0].vendor, "Python");
-    assert_eq!(saved[2].tools[0].preferred_root.as_deref(), Some(Path::new(r"C:\nodes\gone")));
+    assert_eq!(
+        saved[2].tools[0].preferred_root.as_deref(),
+        Some(Path::new(r"C:\nodes\gone"))
+    );
     assert_eq!(saved[3].tools[0].preferred_root, None);
 }
 
@@ -748,12 +754,16 @@ fn offline_removal_is_refused_when_no_verified_mise_matches() {
 #[test]
 fn a_failed_catalog_install_changes_nothing() {
     let w = world(r"C:\u", true);
-    w.tools.registry_entries.lock().unwrap().push(RegistryEntry {
-        short: "bun".into(),
-        backends: vec!["core:bun".into()],
-        description: String::new(),
-        aliases: vec![],
-    });
+    w.tools
+        .registry_entries
+        .lock()
+        .unwrap()
+        .push(RegistryEntry {
+            short: "bun".into(),
+            backends: vec!["core:bun".into()],
+            description: String::new(),
+            aliases: vec![],
+        });
     w.tools
         .generic_remote
         .lock()
