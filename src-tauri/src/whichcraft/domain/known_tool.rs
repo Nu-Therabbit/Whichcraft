@@ -3,6 +3,8 @@
 
 use regex::Regex;
 
+use crate::whichcraft::domain::rustup::{NO_AUTO_INSTALL, NO_TOOLCHAIN};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnownTool {
     /// Stable key for the UI.
@@ -11,35 +13,41 @@ pub struct KnownTool {
     pub name: &'static str,
     /// The commands it is recognised by. The first one found on PATH stands for the tool.
     pub commands: &'static [&'static str],
-    /// How its version is asked for; `None` when running the command it was found by is not safe
-    /// or would name the wrong thing.
-    pub version: Option<VersionCheck>,
+    pub version: VersionSource,
+}
+
+/// How the version behind a command is found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionSource {
+    Command(VersionCheck),
+    /// rustup's commands stand for whichever toolchain it picks and can install one when run, so
+    /// its toolchains are read instead. The check is for one toolchain's own compiler, and for a
+    /// Rust that did not come from rustup.
+    RustToolchains(VersionCheck),
+    /// `dotnet --version` depends on the folder it runs in, and `dotnet.exe` itself carries the
+    /// version of the host, so the SDKs are listed instead.
+    DotnetSdks,
 }
 
 /// A command that only prints a version, and what that looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VersionCheck {
     pub args: &'static [&'static str],
-    env: &'static [(&'static str, &'static str)],
+    /// Variables that stop the tool from downloading or reporting anything while it is asked.
+    pub env: &'static [(&'static str, &'static str)],
     /// The output line that holds the version, as a regular expression with `{v}` for the version.
     line: &'static str,
 }
 
-/// Variables for every version check. The file on PATH can be a shim of mise or aqua, which install
+/// Variables for every program run to find a version. The file on PATH can be a shim of mise or aqua, which install
 /// a missing tool by default: https://mise.jdx.dev/configuration/settings.html#auto_install and
 /// https://aquaproj.github.io/docs/reference/lazy-install
-const QUIET_SHIMS: &[(&str, &str)] = &[
+pub const QUIET_SHIMS: &[(&str, &str)] = &[
     ("MISE_AUTO_INSTALL", "false"),
     ("AQUA_DISABLE_LAZY_INSTALL", "true"),
 ];
 
 impl VersionCheck {
-    /// The variables that stop the tool, or a shim in its place, from downloading or reporting
-    /// anything while it is asked.
-    pub fn variables(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        QUIET_SHIMS.iter().chain(self.env).copied()
-    }
-
     /// The version `output` names, or `None` when it does not look as expected.
     pub fn read(&self, output: &str) -> Option<String> {
         let line = self
@@ -52,7 +60,7 @@ impl VersionCheck {
     }
 }
 
-const fn version_check(args: &'static [&'static str], line: &'static str) -> Option<VersionCheck> {
+const fn version_check(args: &'static [&'static str], line: &'static str) -> VersionSource {
     version_check_with(args, &[], line)
 }
 
@@ -60,15 +68,15 @@ const fn version_check_with(
     args: &'static [&'static str],
     env: &'static [(&'static str, &'static str)],
     line: &'static str,
-) -> Option<VersionCheck> {
-    Some(VersionCheck { args, env, line })
+) -> VersionSource {
+    VersionSource::Command(VersionCheck { args, env, line })
 }
 
 const fn tool(
     id: &'static str,
     name: &'static str,
     commands: &'static [&'static str],
-    version: Option<VersionCheck>,
+    version: VersionSource,
 ) -> KnownTool {
     KnownTool {
         id,
@@ -81,10 +89,18 @@ const fn tool(
 const VERSION: &[&str] = &["--version"];
 
 pub const KNOWN_TOOLS: &[KnownTool] = &[
-    // rustup's proxies can install a toolchain when run, and `dotnet --version` depends on the
-    // folder it runs in.
-    tool("rust", "Rust", &["rustc", "cargo", "rustup"], None),
-    tool("dotnet", ".NET SDK", &["dotnet"], None),
+    tool(
+        "rust",
+        "Rust",
+        &["rustc", "cargo", "rustup"],
+        VersionSource::RustToolchains(VersionCheck {
+            args: VERSION,
+            // Rust itself ignores both; a rustup proxy that was not recognised stops at them.
+            env: &[NO_AUTO_INSTALL, NO_TOOLCHAIN],
+            line: r"^(?:rustc|cargo) {v}(?: \(|$)",
+        }),
+    ),
+    tool("dotnet", ".NET SDK", &["dotnet"], VersionSource::DotnetSdks),
     tool("bun", "Bun", &["bun"], version_check(VERSION, "^{v}$")),
     tool(
         "deno",
@@ -203,7 +219,14 @@ mod tests {
 
     fn read(id: &str, output: &str) -> Option<String> {
         let tool = KNOWN_TOOLS.iter().find(|t| t.id == id).unwrap();
-        tool.version.unwrap().read(output)
+        check(tool).unwrap().read(output)
+    }
+
+    fn check(tool: &KnownTool) -> Option<VersionCheck> {
+        match tool.version {
+            VersionSource::Command(check) | VersionSource::RustToolchains(check) => Some(check),
+            VersionSource::DotnetSdks => None,
+        }
     }
 
     /// Captured from the programs on the survey machine, 2026-12-22.
@@ -214,6 +237,11 @@ mod tests {
                 "deno",
                 "deno 2.9.9 (stable, release, x86_64-pc-windows-msvc)\r\nv8 15.8.62.23-rusty\r\ntypescript 6.0.3\r\n",
                 "2.9.9",
+            ),
+            (
+                "rust",
+                "rustc 1.99.1 (58cf8f9c3 2026-10-13)\r\n",
+                "1.99.1",
             ),
             ("pnpm", "12.30.1\n", "12.30.1"),
             ("docker", "Docker version 29.10.2, build 57d3ebd\n", "29.10.2"),
@@ -315,7 +343,7 @@ mod tests {
     #[test]
     fn anything_else_is_not_guessed_at() {
         for tool in KNOWN_TOOLS {
-            let Some(check) = tool.version else { continue };
+            let Some(check) = check(tool) else { continue };
             for output in [
                 "",
                 "\n",
@@ -328,15 +356,5 @@ mod tests {
             }
         }
         assert_eq!(read("docker", "Podman version 5.1.0, build 1"), None);
-    }
-
-    #[test]
-    fn rust_and_dotnet_are_not_asked_through_the_command_on_path() {
-        let unasked: Vec<_> = KNOWN_TOOLS
-            .iter()
-            .filter(|t| t.version.is_none())
-            .map(|t| t.id)
-            .collect();
-        assert_eq!(unasked, ["rust", "dotnet"]);
     }
 }

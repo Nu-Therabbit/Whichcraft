@@ -150,15 +150,42 @@ export interface KnownTool {
 }
 
 /** Why a copy's version was not read; `failed` means it was asked and gave no usable answer. */
-export type VersionNotReadReason = "unsupported" | "notExe" | "windowsApps" | "downloads" | "failed";
+export type VersionNotReadReason =
+  | "notExe"
+  | "windowsApps"
+  | "downloads"
+  | "noSdk"
+  | "noDefaultToolchain"
+  | "toolchainMissing"
+  | "defaultUnknown"
+  | "failed";
 
 export type VersionRead = { status: "read"; version: string } | { status: "notRead"; reason: VersionNotReadReason };
 
 /** The version of the known tool's copy at `path`. */
 export interface CopyVersion {
   path: string;
+  /** What a new process gets outside any project. */
   version: VersionRead;
+  details: VersionDetails | null;
 }
+
+export interface RustToolchain {
+  name: string;
+  path: string;
+  version: VersionRead;
+  default: boolean;
+}
+
+/** The versions behind a command that picks between several. */
+export type VersionDetails =
+  | { kind: "dotnetSdks"; /** Newest first. */ sdks: { version: string; path: string }[] }
+  | {
+      kind: "rustToolchains";
+      toolchains: RustToolchain[];
+      /** The value of `RUSTUP_TOOLCHAIN`, when it means something else than the default runs. */
+      overriddenBy: string | null;
+    };
 
 export interface MsvcInventory {
   instances: { displayName: string; version: string; path: string; msvcToolsets: string[] }[];

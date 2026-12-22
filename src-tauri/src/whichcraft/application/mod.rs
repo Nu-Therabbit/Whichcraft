@@ -14,6 +14,7 @@ mod layer_tests;
 pub mod path_cleanup;
 pub mod profiles;
 pub mod recovery;
+mod rust_toolchains;
 pub mod supplemental_inventory;
 pub mod terminal;
 pub mod tool_apply;

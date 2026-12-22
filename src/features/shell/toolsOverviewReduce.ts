@@ -6,7 +6,6 @@ import type {
   PythonSupplementalView,
   ToolInstallationView,
   ToolKind,
-  VersionRead,
 } from "../tools/types";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 
@@ -24,7 +23,7 @@ export type KnownToolsSlice = {
   loading: boolean;
   error: string | null;
   /** By the copy's path; `null` until they have been read. A copy missing here could not be read. */
-  versions: Record<string, VersionRead> | null;
+  versions: Record<string, CopyVersion> | null;
 };
 
 /** The overview's read model: every tool's inventory, kept apart from the selected-tool store. */
@@ -161,7 +160,7 @@ export function reduceToolsOverview(
     case "knownToolsFailed":
       return { ...model, known: { tools: [], loading: false, error: event.error, versions: null } };
     case "knownVersionsRead":
-      return { ...model, known: { ...model.known, versions: Object.fromEntries(event.versions.map((copy) => [copy.path, copy.version])) } };
+      return { ...model, known: { ...model.known, versions: Object.fromEntries(event.versions.map((copy) => [copy.path, copy])) } };
     // The rows are useful without versions, so this only leaves every version unread.
     case "knownVersionsFailed":
       return { ...model, known: { ...model.known, versions: {} } };

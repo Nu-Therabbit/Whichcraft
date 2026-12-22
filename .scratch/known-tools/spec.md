@@ -91,9 +91,11 @@ Perl ของ Git for Windows ไม่ควรขึ้นบนเครื�
 
 - **Rust ผ่าน rustup:** `cargo.exe` และ `rustc.exe` ใน `.cargo\bin` เป็น proxy ที่ rustup ใช้เลือก toolchain และติดตั้ง toolchain ที่ขาดเองเป็นค่าเริ่มต้น [1][2] จึงไม่รันผ่าน proxy
   - อ่านรายการด้วย `rustup toolchain list -v` ซึ่งบอกชื่อ พาธ และป้าย `active` กับ `default` ไม่อ่าน `settings.toml` เอง เพราะเอกสารไม่ได้ระบุรูปแบบไฟล์ให้โปรแกรมอื่นใช้
-  - ต้องตั้ง `RUSTUP_AUTO_INSTALL=0` เพราะคำสั่งนี้ก็หา active toolchain และอาจติดตั้งได้เช่นกัน ตัวแปรนี้มีตั้งแต่ rustup 1.28.1 ถ้าเก่ากว่านั้นหรือไม่ทราบเวอร์ชัน ให้แสดงเฉพาะชื่อโฟลเดอร์ใน `RUSTUP_HOME\toolchains` และบอกว่าไม่ทราบ default วิธีรู้เวอร์ชันของ rustup โดยไม่ทำให้รุ่นเก่าดาวน์โหลดต้องพิสูจน์ตอนทำ
+  - ต้องตั้ง `RUSTUP_AUTO_INSTALL=0` เพราะคำสั่งนี้ก็หา active toolchain และอาจติดตั้งได้เช่นกัน ตัวแปรนี้มีตั้งแต่ rustup 1.28.1 ถ้าเก่ากว่านั้นหรือไม่ทราบเวอร์ชัน ให้แสดงเฉพาะชื่อโฟลเดอร์ใน `RUSTUP_HOME\toolchains` และบอกว่าไม่ทราบ default โฟลเดอร์เหล่านี้ถามเวอร์ชันจาก `rustc.exe` ข้างในได้เหมือนกัน
+  - รู้เวอร์ชันของ rustup ด้วย `rustup --version` โดยตั้ง `RUSTUP_TOOLCHAIN` เป็นชื่อที่ไม่ใช่ toolchain ทางการ คำสั่งนี้หา active toolchain ด้วยและรุ่นเก่าติดตั้งตัวที่ขาดเองได้ แต่ตัวแปรนี้มาก่อนตัวเลือกอื่น และชื่อที่ไม่ใช่ของทางการจบที่ "ไม่ได้ติดตั้ง" [17]
   - ถามเวอร์ชันจาก `<พาธของ toolchain>\bin\rustc.exe` โดยตรง
   - ถ้าตัว `active` ไม่ใช่ `default` ให้แสดงว่า `RUSTUP_TOOLCHAIN` ชนะ default ถ้าไม่มีตัวไหน `active` ให้บอกว่า toolchain ที่ระบุไว้ไม่ได้ติดตั้ง
+  - `active` นับเฉพาะเมื่อผู้ใช้ตั้ง `RUSTUP_TOOLCHAIN` ไว้ เพราะถ้าไม่ได้ตั้ง rustup อาจให้ `active` จาก override หรือ `rust-toolchain.toml` ในโฟลเดอร์ที่อยู่เหนือโฟลเดอร์ว่างของแอป ซึ่งไม่ใช่ค่าทั่วไป
   - บอกว่าโปรเจกต์อาจใช้ toolchain อื่นผ่าน `+toolchain`, `rustup override` หรือ `rust-toolchain.toml` ซึ่งทั้งหมดมาก่อน default [1]
 - **.NET:** ใช้ `dotnet --list-sdks` ซึ่งแสดง SDK ทุกตัวพร้อมพาธ [3] นอก Visual Studio และเมื่อไม่มี `global.json` ตัวที่ใช้คือ SDK เวอร์ชันสูงสุดรวม prerelease [4] ถ้าไม่มี SDK ให้บอกว่ามีแต่ runtime และบอกว่า `global.json` ของโปรเจกต์อาจเลือก SDK อื่น
 
@@ -188,6 +190,7 @@ Perl ของ Git for Windows ไม่ควรขึ้นบนเครื�
 14. GitHub CLI, environment variables: https://github.com/cli/cli/blob/trunk/pkg/cmd/root/help_topic.go
 15. pnpm 10, `managePackageManagerVersions`: https://github.com/pnpm/pnpm.io/blob/main/versioned_docs/version-10.x/settings.md
 16. aqua, Lazy Install: https://aquaproj.github.io/docs/reference/lazy-install
+17. rustup, `find_or_install_override_toolchain_or_default` ใน `src/config.rs` ของรุ่น 1.23.1, 1.26.0 และ 1.27.1: https://github.com/rust-lang/rustup/blob/1.27.1/src/config.rs
 
 ตรวจบนเครื่องนี้:
 

@@ -371,9 +371,16 @@ export function createDemoApi(
       },
     ],
     getKnownToolVersions: async () => [
-      { path: "C:\\Users\\demo\\.cargo\\bin\\rustc.exe", version: { status: "notRead", reason: "unsupported" } },
-      { path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe", version: { status: "read", version: "1.36.1" } },
-      { path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe", version: { status: "read", version: "1.34.2" } },
+      { path: "C:\\Users\\demo\\.cargo\\bin\\rustc.exe", version: { status: "read", version: "1.92.0" }, details: {
+        kind: "rustToolchains",
+        toolchains: [
+          { name: "stable-x86_64-pc-windows-msvc", path: "C:\\Users\\demo\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc", version: { status: "read", version: "1.92.0" }, default: true },
+          { name: "1.88.0-x86_64-pc-windows-msvc", path: "C:\\Users\\demo\\.rustup\\toolchains\\1.88.0-x86_64-pc-windows-msvc", version: { status: "read", version: "1.88.0" }, default: false },
+        ],
+        overriddenBy: null,
+      } },
+      { path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe", version: { status: "read", version: "1.36.1" }, details: null },
+      { path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe", version: { status: "read", version: "1.34.2" }, details: null },
     ],
     getWhichcraftSettings: async () => ({
       installStore: "C:\\Users\\demo\\AppData\\Local\\Whichcraft\\installs",

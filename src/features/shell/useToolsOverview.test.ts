@@ -299,7 +299,7 @@ describe("useToolsOverview rescan identity", () => {
       effective: { path: "C:\\gh.exe", directory: "C:\\", target: null },
       shadowed: [],
     };
-    const answer = (version: string): CopyVersion[] => [{ path: "C:\\gh.exe", version: { status: "read", version } }];
+    const answer = (version: string): CopyVersion[] => [{ path: "C:\\gh.exe", version: { status: "read", version }, details: null }];
     let finishFirst!: (value: CopyVersion[]) => void;
     const getKnownToolVersions = vi
       .fn<() => Promise<CopyVersion[]>>()
@@ -311,9 +311,9 @@ describe("useToolsOverview rescan identity", () => {
     await waitFor(() => expect(getKnownToolVersions).toHaveBeenCalledTimes(1));
     expect(result.current.known).toMatchObject({ tools: [tool], versions: null });
     await act(() => result.current.rescan());
-    await waitFor(() => expect(result.current.known.versions).toEqual({ "C:\\gh.exe": { status: "read", version: "2.0.0" } }));
+    await waitFor(() => expect(result.current.known.versions).toEqual({ "C:\\gh.exe": answer("2.0.0")[0] }));
     await act(async () => finishFirst(answer("1.0.0")));
-    expect(result.current.known.versions).toEqual({ "C:\\gh.exe": { status: "read", version: "2.0.0" } });
+    expect(result.current.known.versions).toEqual({ "C:\\gh.exe": answer("2.0.0")[0] });
   });
 
   it("does not ask for versions when no known tool is on PATH", async () => {

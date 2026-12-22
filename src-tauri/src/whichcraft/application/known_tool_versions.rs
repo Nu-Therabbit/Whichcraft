@@ -2,7 +2,7 @@
 //! project's files or hang.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -11,8 +11,12 @@ use serde::Serialize;
 
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
-use crate::whichcraft::application::known_tools::{find_known_tools, CommandCopy};
-use crate::whichcraft::domain::known_tool::{VersionCheck, KNOWN_TOOLS};
+use crate::whichcraft::application::known_tools::{find_known_tools, without_verbatim_prefix};
+use crate::whichcraft::application::rust_toolchains::read_rust;
+use crate::whichcraft::domain::dotnet_sdk::{parse_sdk_list, DotnetSdk};
+use crate::whichcraft::domain::known_tool::{
+    VersionCheck, VersionSource, KNOWN_TOOLS, QUIET_SHIMS,
+};
 use crate::whichcraft::ports::machine::Machine;
 use crate::whichcraft::ports::process::{ProcessRunner, ProcessSpec};
 
@@ -25,14 +29,20 @@ static READING: Mutex<()> = Mutex::new(());
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum NotReadReason {
-    /// Whichcraft does not know a safe way to ask this tool.
-    Unsupported,
     /// A script or another file that is not an `.exe`.
     NotExe,
     /// An app execution alias or a Store app, which may open the Store.
     WindowsApps,
     /// A launcher that downloads the version it is set to, with no way to stop it.
     Downloads,
+    /// Only .NET runtimes are installed.
+    NoSdk,
+    /// rustup has no default toolchain, or no toolchain at all.
+    NoDefaultToolchain,
+    /// `RUSTUP_TOOLCHAIN` names a toolchain that is not among the installed ones.
+    ToolchainMissing,
+    /// This rustup cannot be asked safely, so its default is not known.
+    DefaultUnknown,
     /// It was asked, and failed, took too long or answered something unexpected.
     Failed,
 }
@@ -49,7 +59,35 @@ pub enum VersionRead {
 #[serde(rename_all = "camelCase")]
 pub struct CopyVersion {
     pub path: String,
+    /// What a new process gets outside any project.
     pub version: VersionRead,
+    pub details: Option<VersionDetails>,
+}
+
+/// The versions behind a command that picks between several.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum VersionDetails {
+    /// Newest first.
+    DotnetSdks { sdks: Vec<DotnetSdk> },
+    RustToolchains {
+        toolchains: Vec<RustToolchain>,
+        /// The value of `RUSTUP_TOOLCHAIN`, when it means something else than the default runs.
+        overridden_by: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RustToolchain {
+    pub name: String,
+    pub path: String,
+    pub version: VersionRead,
+    pub default: bool,
 }
 
 pub fn read_known_tool_versions<B: EnvBackend>(
@@ -59,113 +97,173 @@ pub fn read_known_tool_versions<B: EnvBackend>(
 ) -> Result<Vec<CopyVersion>, WhichcraftError> {
     let _one_scan = READING.lock().unwrap_or_else(|e| e.into_inner());
     let found = find_known_tools(backend, machine)?;
-    let copies: Vec<(Option<VersionCheck>, &CommandCopy)> = found
+    let copies: Vec<(VersionSource, &str)> = found
         .iter()
-        .flat_map(|row| {
-            let tool = KNOWN_TOOLS.iter().find(|tool| tool.id == row.id);
+        .filter_map(|row| Some((KNOWN_TOOLS.iter().find(|tool| tool.id == row.id)?, row)))
+        .flat_map(|(tool, row)| {
             std::iter::once(&row.effective)
                 .chain(&row.shadowed)
-                .map(move |copy| (tool.and_then(|tool| tool.version), copy))
+                .map(|copy| (tool.version, copy.path.as_str()))
         })
         .collect();
-    let env = processes.fresh_environment()?;
-    // Without the folder nothing is run, but the rows that would not run anyway keep their reason.
-    let folder = processes.empty_folder().ok();
+    let scan = Scan {
+        machine,
+        processes,
+        env: processes.fresh_environment()?,
+        // Without the folder nothing is run, but the rows that would not run anyway keep their
+        // reason.
+        folder: processes.empty_folder().ok(),
+    };
 
     let next = AtomicUsize::new(0);
-    let read: Vec<OnceLock<VersionRead>> = copies.iter().map(|_| OnceLock::new()).collect();
+    let read: Vec<OnceLock<CopyVersion>> = copies.iter().map(|_| OnceLock::new()).collect();
     std::thread::scope(|scope| {
         for _ in 0..AT_ONCE.min(copies.len()) {
             scope.spawn(|| loop {
                 let index = next.fetch_add(1, Ordering::Relaxed);
-                let Some((check, copy)) = copies.get(index) else {
+                let Some((source, path)) = copies.get(index) else {
                     break;
                 };
-                let version =
-                    read_version(*check, copy, machine, processes, &env, folder.as_deref());
-                let _ = read[index].set(version);
+                let (version, details) = scan.read(*source, path);
+                let _ = read[index].set(CopyVersion {
+                    path: path.to_string(),
+                    version,
+                    details,
+                });
             });
         }
     });
-    Ok(copies
-        .iter()
-        .zip(read)
-        .map(|((_, copy), version)| CopyVersion {
-            path: copy.path.clone(),
-            version: version
+    Ok(read
+        .into_iter()
+        .map(|version| {
+            version
                 .into_inner()
-                .expect("every copy was given to a thread"),
+                .expect("every copy was given to a thread")
         })
         .collect())
 }
 
-fn read_version(
-    check: Option<VersionCheck>,
-    copy: &CommandCopy,
-    machine: &dyn Machine,
-    processes: &dyn ProcessRunner,
-    env: &HashMap<String, String>,
-    folder: Option<&Path>,
-) -> VersionRead {
-    let Some(check) = check else {
-        return VersionRead::NotRead {
-            reason: NotReadReason::Unsupported,
-        };
-    };
-    if let Some(reason) = refusal(copy, machine) {
-        return VersionRead::NotRead { reason };
+/// What every program started in one scan shares.
+pub(super) struct Scan<'a> {
+    pub(super) machine: &'a dyn Machine,
+    processes: &'a dyn ProcessRunner,
+    env: HashMap<String, String>,
+    folder: Option<PathBuf>,
+}
+
+impl Scan<'_> {
+    fn read(&self, source: VersionSource, path: &str) -> (VersionRead, Option<VersionDetails>) {
+        match source {
+            VersionSource::Command(check) => (self.check(check, path), None),
+            VersionSource::RustToolchains(check) => read_rust(self, check, path),
+            VersionSource::DotnetSdks => self.read_dotnet(path),
+        }
     }
-    let Some(folder) = folder else {
-        return VersionRead::NotRead {
-            reason: NotReadReason::Failed,
+
+    fn read_dotnet(&self, path: &str) -> (VersionRead, Option<VersionDetails>) {
+        let sdks = match self.ask(path, &["--list-sdks"], &[]) {
+            Ok(output) => parse_sdk_list(&output).ok_or(NotReadReason::Failed),
+            Err(reason) => Err(reason),
         };
-    };
-    let mut env = env.clone();
-    for (name, value) in check.variables() {
-        env.retain(|set, _| !set.eq_ignore_ascii_case(name));
-        env.insert(name.to_string(), value.to_string());
+        match sdks {
+            Ok(sdks) => match sdks.first() {
+                Some(newest) => (
+                    VersionRead::Read {
+                        version: newest.version.clone(),
+                    },
+                    Some(VersionDetails::DotnetSdks { sdks }),
+                ),
+                None => (NotReadReason::NoSdk.into(), None),
+            },
+            Err(reason) => (reason.into(), None),
+        }
     }
-    let spec = ProcessSpec {
-        program: copy.path.clone(),
-        args: check.args.iter().map(|arg| arg.to_string()).collect(),
-        env,
-        cwd: folder.to_path_buf(),
-    };
-    let output = processes.output_within(&spec, TIME_LIMIT).ok();
-    match output.and_then(|output| check.read(&output)) {
-        Some(version) => VersionRead::Read { version },
-        None => VersionRead::NotRead {
-            reason: NotReadReason::Failed,
-        },
+
+    pub(super) fn check(&self, check: VersionCheck, program: &str) -> VersionRead {
+        match self.ask(program, check.args, check.env) {
+            Ok(output) => match check.read(&output) {
+                Some(version) => VersionRead::Read { version },
+                None => NotReadReason::Failed.into(),
+            },
+            Err(reason) => reason.into(),
+        }
+    }
+
+    /// What `program` prints, or why it was not run or gave nothing usable.
+    pub(super) fn ask(
+        &self,
+        program: &str,
+        args: &[&str],
+        variables: &[(&str, &str)],
+    ) -> Result<String, NotReadReason> {
+        if let Some(reason) = self.refusal(program) {
+            return Err(reason);
+        }
+        let folder = self.folder.as_ref().ok_or(NotReadReason::Failed)?;
+        let mut env = self.env.clone();
+        for (name, value) in QUIET_SHIMS.iter().chain(variables) {
+            env.retain(|set, _| !set.eq_ignore_ascii_case(name));
+            env.insert(name.to_string(), value.to_string());
+        }
+        let spec = ProcessSpec {
+            program: program.into(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            env,
+            cwd: folder.clone(),
+        };
+        self.processes
+            .output_within(&spec, TIME_LIMIT)
+            .map_err(|_| NotReadReason::Failed)
+    }
+
+    /// A variable a new process gets; an empty one counts as not set.
+    pub(super) fn variable(&self, name: &str) -> Option<&str> {
+        self.env
+            .iter()
+            .find(|(set, _)| set.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+            .filter(|value| !value.is_empty())
+    }
+
+    /// The file itself and, for a link, the file it leads to.
+    pub(super) fn files(&self, path: &str) -> Vec<PathBuf> {
+        let target = self
+            .machine
+            .resolve_path(Path::new(path))
+            .map(|real| PathBuf::from(without_verbatim_prefix(&real.to_string_lossy())));
+        std::iter::once(PathBuf::from(path)).chain(target).collect()
+    }
+
+    /// Why this file must not be run, judged by its own path and, for a link, by where it leads.
+    fn refusal(&self, program: &str) -> Option<NotReadReason> {
+        let files = self.files(program);
+        let any = |test: &dyn Fn(&Path) -> bool| files.iter().any(|file| test(file));
+        let is_exe = |file: &Path| {
+            file.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        };
+        if any(&|file| {
+            file.components()
+                .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+        }) {
+            Some(NotReadReason::WindowsApps)
+        } else if any(&|file| !is_exe(file)) {
+            Some(NotReadReason::NotExe)
+        } else if any(&|file| self.machine.is_file(&file.with_file_name("volta-shim.exe"))) {
+            // Volta's launchers are copies of this file and fetch what they are set to run.
+            Some(NotReadReason::Downloads)
+        } else if any(&|file| !file.is_absolute()) {
+            // A relative PATH entry means another file once the folder changes.
+            Some(NotReadReason::Failed)
+        } else {
+            None
+        }
     }
 }
 
-/// Why this file must not be run, judged by its own path and, for a link, by where it leads.
-fn refusal(copy: &CommandCopy, machine: &dyn Machine) -> Option<NotReadReason> {
-    let files: Vec<&Path> = std::iter::once(&copy.path)
-        .chain(&copy.target)
-        .map(Path::new)
-        .collect();
-    let any = |test: &dyn Fn(&Path) -> bool| files.iter().any(|file| test(file));
-    let is_exe = |file: &Path| {
-        file.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-    };
-    if any(&|file| {
-        file.components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
-    }) {
-        Some(NotReadReason::WindowsApps)
-    } else if any(&|file| !is_exe(file)) {
-        Some(NotReadReason::NotExe)
-    } else if any(&|file| machine.is_file(&file.with_file_name("volta-shim.exe"))) {
-        // Volta's launchers are copies of this file and fetch what they are set to run.
-        Some(NotReadReason::Downloads)
-    } else if any(&|file| !file.is_absolute()) {
-        // A relative PATH entry means another file once the folder changes.
-        Some(NotReadReason::Failed)
-    } else {
-        None
+impl From<NotReadReason> for VersionRead {
+    fn from(reason: NotReadReason) -> Self {
+        VersionRead::NotRead { reason }
     }
 }
 
@@ -273,12 +371,10 @@ mod tests {
     }
 
     #[test]
-    fn scripts_store_apps_and_unsupported_tools_are_never_run() {
+    fn scripts_and_store_apps_are_never_run() {
         let machine = machine(&[
             r"C:\s\mvn.cmd",
             r"C:\s\gradle.bat",
-            r"C:\cargo\rustc.exe",
-            r"C:\dotnet\dotnet.exe",
             r"C:\Users\me\AppData\Local\Microsoft\windowsapps\php.exe",
         ]);
         machine.add_file_link(
@@ -288,7 +384,7 @@ mod tests {
         machine.add_file_link(r"C:\s\yarn.exe", r"C:\node\yarn.cmd");
         let processes = Arc::new(FakeProcessRunner::default());
         let result: HashMap<_, _> = versions(
-            r"C:\s;C:\cargo;C:\dotnet;C:\Users\me\AppData\Local\Microsoft\windowsapps",
+            r"C:\s;C:\Users\me\AppData\Local\Microsoft\windowsapps",
             &machine,
             &processes,
         )
@@ -303,12 +399,45 @@ mod tests {
                 r"C:\Users\me\AppData\Local\Microsoft\windowsapps\php.exe",
                 NotReadReason::WindowsApps,
             ),
-            (r"C:\cargo\rustc.exe", NotReadReason::Unsupported),
-            (r"C:\dotnet\dotnet.exe", NotReadReason::Unsupported),
         ] {
             assert_eq!(result.get(path), Some(&not_read(reason)), "{path}");
         }
         assert!(processes.asked.lock().unwrap().is_empty());
+    }
+
+    fn dotnet(reply: Option<&str>) -> CopyVersion {
+        let machine = machine(&[r"C:\dotnet\dotnet.exe"]);
+        let processes = Arc::new(FakeProcessRunner::default());
+        if let Some(reply) = reply {
+            processes.reply(r"C:\dotnet\dotnet.exe --list-sdks", reply);
+        }
+        let env = MemBackend::new().with_user([("Path", r"C:\dotnet")]);
+        read_known_tool_versions(&env, &machine, &processes)
+            .unwrap()
+            .remove(0)
+    }
+
+    #[test]
+    fn dotnet_shows_its_newest_sdk_and_lists_them_all() {
+        let copy = dotnet(Some(
+            "9.0.308 [C:\\dotnet\\sdk]\n10.0.100-rc.2 [C:\\dotnet\\sdk]\n",
+        ));
+        assert_eq!(copy.version, read("10.0.100-rc.2"));
+        let Some(VersionDetails::DotnetSdks { sdks }) = copy.details else {
+            panic!("{:?}", copy.details)
+        };
+        let versions: Vec<_> = sdks.iter().map(|sdk| sdk.version.as_str()).collect();
+        assert_eq!(versions, ["10.0.100-rc.2", "9.0.308"]);
+    }
+
+    #[test]
+    fn dotnet_with_only_runtimes_has_no_sdk_which_is_not_a_failure() {
+        assert_eq!(dotnet(Some("")).version, not_read(NotReadReason::NoSdk));
+        assert_eq!(dotnet(None).version, not_read(NotReadReason::Failed));
+        assert_eq!(
+            dotnet(Some("oops\n")).version,
+            not_read(NotReadReason::Failed)
+        );
     }
 
     #[test]

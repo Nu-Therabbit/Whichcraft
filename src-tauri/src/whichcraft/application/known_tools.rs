@@ -117,7 +117,7 @@ fn command_copy(command: &str, hit: &CommandHit, machine: &dyn Machine) -> Comma
 }
 
 /// Windows spells resolved paths `\\?\C:\…` and `\\?\UNC\server\…`, which nobody types.
-fn without_verbatim_prefix(path: &str) -> String {
+pub(super) fn without_verbatim_prefix(path: &str) -> String {
     match path.strip_prefix(r"\\?\UNC\") {
         Some(share) => format!(r"\\{share}"),
         None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),

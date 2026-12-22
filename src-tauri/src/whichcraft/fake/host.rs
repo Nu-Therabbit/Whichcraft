@@ -43,7 +43,7 @@ pub struct FakeProcessRunner {
     pub spawned: Mutex<Vec<ProcessSpec>>,
     pub opened: Mutex<Vec<PathBuf>>,
     pub environment: HashMap<String, String>,
-    /// What each program prints; a program that is not here fails.
+    /// What each program prints, by program or by program and arguments; one that is not here fails.
     pub replies: Mutex<HashMap<String, String>>,
     /// Every `output_within` call with its limit.
     pub asked: Mutex<Vec<(ProcessSpec, Duration)>>,
@@ -83,7 +83,8 @@ impl ProcessRunner for Arc<FakeProcessRunner> {
         self.running.lock().unwrap().0 -= 1;
         let replies = self.replies.lock().unwrap();
         replies
-            .get(&spec.program.to_ascii_lowercase())
+            .get(&format!("{} {}", spec.program, spec.args.join(" ")).to_ascii_lowercase())
+            .or_else(|| replies.get(&spec.program.to_ascii_lowercase()))
             .cloned()
             .ok_or_else(|| WhichcraftError::InvalidInput(format!("{} failed", spec.program)))
     }

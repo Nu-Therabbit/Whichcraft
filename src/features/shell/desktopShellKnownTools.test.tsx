@@ -125,13 +125,13 @@ describe("known tools on the Developer tools page", () => {
     expect(await row("GitHub CLI")).toHaveTextContent("C:\\all\\gh.exe");
     expect(await row("GitHub CLI")).toHaveTextContent("Reading version…");
     answer([
-      { path: "C:\\cargo\\rustc.exe", version: { status: "notRead", reason: "unsupported" } },
-      { path: "C:\\all\\gh.exe", version: { status: "read", version: "2.108.0" } },
-      { path: "C:\\mine\\gh.exe", version: { status: "read", version: "2.60.1" } },
+      { path: "C:\\cargo\\rustc.exe", version: { status: "notRead", reason: "failed" }, details: null },
+      { path: "C:\\all\\gh.exe", version: { status: "read", version: "2.108.0" }, details: null },
+      { path: "C:\\mine\\gh.exe", version: { status: "read", version: "2.60.1" }, details: null },
     ]);
     expect(await within(region).findByText("2.108.0")).toBeInTheDocument();
     expect(await row("GitHub CLI")).toHaveTextContent(/Shadowed.*C:\\mine\\gh\.exe.*2\.60\.1/);
-    expect(await row("Rust")).toHaveTextContent("Version not read yet");
+    expect(await row("Rust")).toHaveTextContent("could not be read");
     expect(region).not.toHaveTextContent("Reading version…");
   });
 
@@ -139,17 +139,100 @@ describe("known tools on the Developer tools page", () => {
     ["notExe", /only runs \.exe files/],
     ["windowsApps", /WindowsApps/],
     ["downloads", /could download/],
+    ["noSdk", /only runtimes/],
+    ["noDefaultToolchain", /no default toolchain/],
+    ["toolchainMissing", /is not installed/],
+    ["defaultUnknown", /default toolchain is not known/],
     ["failed", /could not be read/],
   ])("says why a version is missing: %s", async (reason, text) => {
     show({
       getKnownTools: async () => [gh],
       getKnownToolVersions: async () => [
-        { path: gh.effective.path, version: { status: "notRead", reason } },
-        { path: gh.shadowed[0].path, version: { status: "read", version: "2.60.1" } },
+        { path: gh.effective.path, version: { status: "notRead", reason }, details: null },
+        { path: gh.shadowed[0].path, version: { status: "read", version: "2.60.1" }, details: null },
       ],
     });
     expect(await within(await section()).findByText(text)).toBeInTheDocument();
     expect(within(await section()).getByText("2.60.1")).toBeInTheDocument();
+  });
+
+  const toolchain = (name: string, version: string, isDefault: boolean) => ({
+    name,
+    path: `C:\\rustup\\${name}`,
+    version: { status: "read" as const, version },
+    default: isDefault,
+  });
+
+  it("lists every Rust toolchain, marks the default and says projects can differ", async () => {
+    show({
+      getKnownTools: async () => [rust],
+      getKnownToolVersions: async () => [
+        {
+          path: rust.effective.path,
+          version: { status: "read", version: "1.100.1" },
+          details: {
+            kind: "rustToolchains",
+            toolchains: [toolchain("stable-msvc", "1.100.1", true), { ...toolchain("mine", "", false), version: { status: "notRead", reason: "failed" } }],
+            overriddenBy: null,
+          },
+        },
+      ],
+    });
+    const list = await within(await section()).findByRole("list", { name: "Rust toolchains" });
+    const [stable, mine] = within(list).getAllByRole("listitem");
+    expect(stable).toHaveTextContent(/stable-msvc.*1\.100\.1.*Default/);
+    expect(mine).toHaveTextContent(/mine.*could not be read/);
+    expect(mine).not.toHaveTextContent("Default");
+    expect(await section()).toHaveTextContent("rust-toolchain.toml");
+    expect(await section()).not.toHaveTextContent("RUSTUP_TOOLCHAIN");
+  });
+
+  it("says that RUSTUP_TOOLCHAIN wins over the default", async () => {
+    show({
+      getKnownTools: async () => [rust],
+      getKnownToolVersions: async () => [
+        {
+          path: rust.effective.path,
+          version: { status: "read", version: "1.99.1" },
+          details: { kind: "rustToolchains", toolchains: [toolchain("stable", "1.100.1", true), toolchain("1.99.1", "1.99.1", false)], overriddenBy: "1.99.1" },
+        },
+      ],
+    });
+    expect(await within(await section()).findByText(/RUSTUP_TOOLCHAIN is set to 1\.99\.1/)).toBeInTheDocument();
+  });
+
+  it("lists every .NET SDK and says global.json can choose another", async () => {
+    const dotnet: KnownTool = { ...gh, id: "dotnet", name: ".NET SDK", shadowed: [] };
+    show({
+      getKnownTools: async () => [dotnet],
+      getKnownToolVersions: async () => [
+        {
+          path: dotnet.effective.path,
+          version: { status: "read", version: "10.0.405" },
+          details: { kind: "dotnetSdks", sdks: [{ version: "10.0.405", path: "C:\\dotnet\\sdk" }, { version: "9.0.308", path: "C:\\dotnet\\sdk" }] },
+        },
+      ],
+    });
+    const list = await within(await section()).findByRole("list", { name: "Installed .NET SDKs" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["10.0.405", "9.0.308"]);
+    expect(await section()).toHaveTextContent("global.json");
+  });
+
+  it("lists the SDKs of a shadowed copy too", async () => {
+    const dotnet: KnownTool = { ...gh, id: "dotnet", name: ".NET SDK" };
+    show({
+      getKnownTools: async () => [dotnet],
+      getKnownToolVersions: async () => [
+        { path: dotnet.effective.path, version: { status: "notRead", reason: "noSdk" }, details: null },
+        {
+          path: dotnet.shadowed[0].path,
+          version: { status: "read", version: "10.0.405" },
+          details: { kind: "dotnetSdks", sdks: [{ version: "10.0.405", path: "C:\\dotnet\\sdk" }] },
+        },
+      ],
+    });
+    const list = await within(await section()).findByRole("list", { name: "Installed .NET SDKs" });
+    expect(list).toHaveTextContent("10.0.405");
   });
 
   it("keeps the rows and says so when no version could be read at all", async () => {
