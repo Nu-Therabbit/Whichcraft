@@ -1,6 +1,6 @@
 # Known tools: show the other developer tools on this computer
 
-Status: ready-for-agent
+Status: resolved
 Date: 2026-12-22
 
 ผู้ใช้ยืนยันขอบเขตแล้ว งานแบ่งเป็น ticket 01–05 ใน [issues/](issues/) เริ่มทำหลังงานตรวจของ ui-redesign #18–20 จบ
