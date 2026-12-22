@@ -1,4 +1,4 @@
-import type { ToolInstallationView, ToolKind } from "../tools/types";
+import type { KnownTool, ToolInstallationView, ToolKind } from "../tools/types";
 
 export function pickEffective(installations: ToolInstallationView[]): ToolInstallationView | null {
   return installations.find((item) => item.effective) ?? null;
@@ -28,6 +28,11 @@ export function toolMatchesQuery(tool: ToolKind, query: string, meta: { title: s
   if (!query.trim()) return true;
   const haystack = `${meta.title} ${meta.description} ${tool}`.toLowerCase();
   return haystack.includes(query.trim().toLowerCase());
+}
+
+/** Known tools are also found by their commands: `cargo` finds Rust. */
+export function knownToolMatchesQuery(tool: KnownTool, query: string): boolean {
+  return `${tool.name} ${tool.commands.join(" ")}`.toLowerCase().includes(query.trim().toLowerCase());
 }
 
 type InventoryCounts = { installations: number; unavailable: number; failedTools: number };

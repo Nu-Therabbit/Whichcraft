@@ -340,6 +340,36 @@ export function createDemoApi(
       cmake: [],
     }),
     getMsvcInventory: async () => ({ instances: [], windowsSdks: [] }),
+    getKnownTools: async () => [
+      {
+        id: "rust",
+        name: "Rust",
+        commands: ["rustc", "cargo", "rustup"],
+        effective: {
+          path: "C:\\Users\\demo\\.cargo\\bin\\rustc.exe",
+          directory: "C:\\Users\\demo\\.cargo\\bin",
+          target: "C:\\Users\\demo\\.cargo\\bin\\rustup.exe",
+        },
+        shadowed: [],
+      },
+      {
+        id: "kubectl",
+        name: "kubectl",
+        commands: ["kubectl"],
+        effective: {
+          path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe",
+          directory: "C:\\Program Files\\Docker\\Docker\\resources\\bin",
+          target: null,
+        },
+        shadowed: [
+          {
+            path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe",
+            directory: "C:\\Users\\demo\\scoop\\shims",
+            target: null,
+          },
+        ],
+      },
+    ],
     getWhichcraftSettings: async () => ({
       installStore: "C:\\Users\\demo\\AppData\\Local\\Whichcraft\\installs",
       scanRoots: [],

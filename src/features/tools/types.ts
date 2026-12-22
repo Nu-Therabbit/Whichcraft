@@ -131,6 +131,24 @@ export interface AndroidInventory {
   cmake: string[];
 }
 
+export interface CommandCopy {
+  path: string;
+  directory: string;
+  /** The real file, when `path` leads to another one through a link. */
+  target: string | null;
+}
+
+/** A developer tool Whichcraft recognises on PATH but does not manage. */
+export interface KnownTool {
+  id: string;
+  name: string;
+  commands: string[];
+  /** The copy that runs. */
+  effective: CommandCopy;
+  /** Copies an earlier PATH entry hides, in PATH order. */
+  shadowed: CommandCopy[];
+}
+
 export interface MsvcInventory {
   instances: { displayName: string; version: string; path: string; msvcToolsets: string[] }[];
   windowsSdks: string[];

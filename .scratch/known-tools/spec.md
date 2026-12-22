@@ -9,7 +9,7 @@ Date: 2026-12-22
 
 Whichcraft ค้นหาการติดตั้งได้เฉพาะเครื่องมือที่ผสานกับ Windows หกตัว คือ Java, Node, Python, Go, Flutter และ Git ส่วน Android SDK และ MSVC แสดงข้อมูลอย่างเดียว เครื่องมืออื่นไม่ปรากฏเลย แม้จะอยู่ใน PATH และใช้งานทุกวัน
 
-ตัวอย่างจากเครื่องของผู้ใช้เมื่อ 22 ธันวาคม 2026: Rust, .NET SDK, Deno, pnpm, Docker CLI, kubectl, GitHub CLI และ Perl รันได้จาก PATH แต่หน้า Developer tools ไม่พูดถึงสักตัว ผู้ใช้จะรู้ได้ก็ต่อเมื่อพิมพ์ชื่อคำสั่งทีละตัวใน Check command ซึ่งบอกพาธ แต่ไม่บอกเวอร์ชันหรือผู้ดูแล
+ตัวอย่างจากเครื่องของผู้ใช้เมื่อ 22 ธันวาคม 2026: Rust, .NET SDK, Deno, pnpm, Docker CLI, kubectl และ GitHub CLI รันได้จาก PATH แต่หน้า Developer tools ไม่พูดถึงสักตัว ผู้ใช้จะรู้ได้ก็ต่อเมื่อพิมพ์ชื่อคำสั่งทีละตัวใน Check command ซึ่งบอกพาธ แต่ไม่บอกเวอร์ชันหรือผู้ดูแล
 
 ## Solution
 
@@ -30,7 +30,8 @@ Whichcraft ค้นหาการติดตั้งได้เฉพาะ
 | .NET SDK | 10.0.405 | `C:\Program Files\dotnet\dotnet.exe` | ตัวติดตั้งของ .NET |
 | Deno | 2.9.9 | `…\WinGet\Links\deno.exe` ชี้ไป `…\WinGet\Packages\DenoLand.Deno_…\deno.exe` | winget |
 | kubectl | อ่านจากคำสั่ง | `C:\Program Files\Docker\Docker\resources\bin\kubectl.exe` | Docker Desktop |
-| Perl | อ่านจากคำสั่ง | `C:\Program Files\Git\usr\bin\perl.exe` | Git for Windows |
+
+Perl ของ Git for Windows ไม่ควรขึ้นบนเครื่องนี้ เพราะ `C:\Program Files\Git\usr\bin` อยู่ใน PATH เฉพาะภายใน Git Bash ไม่ใช่ PATH ใน registry
 
 ## User Stories
 

@@ -105,6 +105,7 @@ export const tauriWhichcraftApi: WhichcraftApi = {
   getPythonLauncherInfo: () => invoke("whichcraft_python_supplemental"),
   getAndroidInventory: () => invoke("whichcraft_android_inventory"),
   getMsvcInventory: () => invoke("whichcraft_msvc_inventory"),
+  getKnownTools: () => invoke("whichcraft_known_tools"),
   getWhichcraftSettings: () => invoke("whichcraft_get_settings"),
   saveWhichcraftSettings: (settings) => invoke("whichcraft_save_settings", { settings }),
   getRecoveryStatus: () => invoke("whichcraft_recovery_status"),

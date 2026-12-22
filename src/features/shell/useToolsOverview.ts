@@ -70,9 +70,23 @@ export function useToolsOverview(
     [coordination, tools],
   );
 
+  const loadKnownTools = useCallback(
+    async (generation: number) => {
+      dispatch({ type: "knownToolsStarted" });
+      try {
+        const found = await tools.getKnownTools();
+        if (generation === requestId.current) dispatch({ type: "knownToolsRead", tools: found });
+      } catch (err) {
+        if (generation === requestId.current) dispatch({ type: "knownToolsFailed", error: String(err) });
+      }
+    },
+    [tools],
+  );
+
   const rescan = useCallback(async (refreshCatalog = false) => {
     const generation = ++requestId.current;
     dispatch({ type: "scanStarted" });
+    void loadKnownTools(generation);
 
     let accountToken: string;
     try {
@@ -120,7 +134,7 @@ export function useToolsOverview(
     if (generation !== requestId.current) return;
     await Promise.all((refreshCatalog ? remaining : OVERVIEW_TOOL_KINDS).map((tool) => loadTool(tool, generation, accountToken)));
     if (generation === requestId.current) dispatch({ type: "scanFinished" });
-  }, [coordination, environment, loadTool, tools]);
+  }, [coordination, environment, loadKnownTools, loadTool, tools]);
 
   useEffect(() => {
     void rescan();

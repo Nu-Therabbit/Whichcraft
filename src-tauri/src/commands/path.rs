@@ -39,44 +39,7 @@ pub(crate) fn dir_exists(path: &str) -> bool {
 }
 
 pub(crate) fn expand_env_vars(s: &str) -> String {
-    let mut result = String::new();
-    let mut rest = s;
-    while !rest.is_empty() {
-        match rest.find('%') {
-            None => {
-                result.push_str(rest);
-                break;
-            }
-            Some(start) => {
-                result.push_str(&rest[..start]);
-                rest = &rest[start + 1..];
-                match rest.find('%') {
-                    None => {
-                        // Unmatched % at end of string — keep as-is
-                        result.push('%');
-                        result.push_str(rest);
-                        break;
-                    }
-                    Some(end) => {
-                        let var_name = &rest[..end];
-                        rest = &rest[end + 1..];
-                        if var_name.is_empty() {
-                            // %% → literal %
-                            result.push('%');
-                        } else if let Ok(val) = std::env::var(var_name) {
-                            result.push_str(&val);
-                        } else {
-                            // Unknown var: keep as-is and continue scanning
-                            result.push('%');
-                            result.push_str(var_name);
-                            result.push('%');
-                        }
-                    }
-                }
-            }
-        }
-    }
-    result
+    path_manage::expand_once(s, |name| std::env::var(name).ok())
 }
 
 /// Returns whether the install directory is currently in User / System PATH.

@@ -14,7 +14,7 @@ Spec: [Known tools](../spec.md) — ผู้ดูแล
 - [ ] ตัดสินตามลำดับเจ็ดข้อใน spec และหยุดที่ข้อแรกที่ตรง: Whichcraft, rustup, Scoop, Chocolatey, winget, ตัวติดตั้งของ .NET, รายการถอนการติดตั้งอื่น
 - [ ] winget ตัดสินจาก `WinGetSourceIdentifier` มี test ที่ย้ายโฟลเดอร์แพ็กเกจไปที่อื่น
 - [ ] .NET อ่าน `InstallLocation` จาก registry มุมมอง 32-bit
-- [ ] ถ้าหลายรายการถอนการติดตั้งครอบไฟล์เดียวกัน ใช้โฟลเดอร์ที่ลึกที่สุด Perl ขึ้นว่า Git for Windows และ kubectl ขึ้นว่า Docker Desktop
+- [ ] ถ้าหลายรายการถอนการติดตั้งครอบไฟล์เดียวกัน ใช้โฟลเดอร์ที่ลึกที่สุด kubectl ขึ้นว่า Docker Desktop และไฟล์ใต้โฟลเดอร์ของ Git ขึ้นว่า Git for Windows (ทดสอบด้วยข้อมูลจำลอง เพราะเครื่องนี้ไม่มี Perl ใน PATH ของ registry)
 - [ ] ลองวิธีหาโฟลเดอร์ MSI เดิมกับ GitHub CLI ถ้าหาไม่ได้ ให้แสดงว่าไม่ทราบ และบันทึกผลใน Comments
 - [ ] shim ของ Scoop แสดงปลายทางจากไฟล์ `.shim` ถ้าไฟล์เสียให้แสดงตัว shim
 - [ ] `SCOOP`, `SCOOP_GLOBAL` และ `ChocolateyInstall` ที่ตั้งไว้เองมีผล

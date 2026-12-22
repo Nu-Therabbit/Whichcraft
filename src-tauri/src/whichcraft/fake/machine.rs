@@ -19,6 +19,8 @@ struct State {
     installs: Vec<ToolInstallation>,
     dirs: Vec<PathBuf>,
     files: Vec<PathBuf>,
+    /// Files reached through a link, with the real file each leads to.
+    links: Vec<(PathBuf, PathBuf)>,
     reparse_points: Vec<PathBuf>,
     vars: HashMap<String, String>,
 }
@@ -36,6 +38,17 @@ fn same(a: &Path, b: &Path) -> bool {
 impl FakeMachine {
     pub fn add_directory(&self, path: PathBuf) {
         self.state.lock().unwrap().dirs.push(path);
+    }
+
+    pub fn add_file(&self, path: &str) {
+        self.state.lock().unwrap().files.push(path.into());
+    }
+
+    /// A symbolic link at `path` that opens `target`.
+    pub fn add_file_link(&self, path: &str, target: &str) {
+        self.add_file(path);
+        let mut s = self.state.lock().unwrap();
+        s.links.push((path.into(), target.into()));
     }
 
     pub fn add_reparse_point(&self, path: PathBuf) {
@@ -80,7 +93,15 @@ impl FakeMachine {
 
 impl Machine for FakeMachine {
     fn resolve_path(&self, path: &Path) -> Option<PathBuf> {
-        self.is_dir(path).then(|| path.to_path_buf())
+        let link = self
+            .state
+            .lock()
+            .unwrap()
+            .links
+            .iter()
+            .find(|(from, _)| same(from, path))
+            .map(|(_, target)| target.clone());
+        link.or_else(|| (self.is_dir(path) || self.is_file(path)).then(|| path.to_path_buf()))
     }
     fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation> {
         let s = self.state.lock().unwrap();

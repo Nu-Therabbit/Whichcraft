@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::WhichcraftError;
 use crate::whichcraft::application::app::DownloadSize;
+use crate::whichcraft::application::known_tools::KnownToolView;
 use crate::whichcraft::application::path_cleanup::PathCleanupPlan;
 use crate::whichcraft::application::recovery::RecoveryView;
 use crate::whichcraft::application::supplemental_inventory::{
@@ -231,6 +232,11 @@ pub async fn whichcraft_python_supplemental() -> Result<PythonSupplementalView, 
 #[tauri::command]
 pub async fn whichcraft_android_inventory() -> Result<AndroidInventory, WhichcraftError> {
     off_main(move || windows_app().android_inventory()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_known_tools() -> Result<Vec<KnownToolView>, WhichcraftError> {
+    off_main(move || windows_app().known_tools()).await
 }
 
 #[tauri::command]

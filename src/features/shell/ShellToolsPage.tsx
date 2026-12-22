@@ -10,6 +10,7 @@ import {
   byVersion,
   cardLines,
   formatInstallationLabel,
+  knownToolMatchesQuery,
   pickEffective,
   pickSelected,
   scanHealth,
@@ -17,6 +18,7 @@ import {
   toolMatchesQuery,
   unavailableCount,
 } from "./toolOverviewModel";
+import { ShellKnownTools } from "./ShellKnownTools";
 import type { ToolsOverviewState, ToolOverviewSlice } from "./useToolsOverview";
 import { useArrival } from "./useArrival";
 
@@ -265,6 +267,11 @@ export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onIn
       description: t(toolDescriptionKey(tool)),
     }),
   );
+  const { known } = overview;
+  const visibleKnown = known.tools.filter((tool) => knownToolMatchesQuery(tool, overview.query));
+  // Until the list has been read, nothing can be said about what a search would find in it.
+  const knownUnread = known.error !== null || (known.loading && known.tools.length === 0);
+  const showKnown = overview.query.trim() === "" || visibleKnown.length > 0 || knownUnread;
   return (
     <div className="shell-scroll @container">
       <p className="mt-3 text-muted">{pageSummary(t, overview)}</p>
@@ -307,9 +314,11 @@ export function ShellToolsPage({ overview, onOpenTool, preparingUse, onUse, onIn
           />
         ))}
       </ul>
-      {visibleTools.length === 0 && <p className="py-8 text-center text-dim">{t("desktop_shell.search_empty")}</p>}
+      {visibleTools.length === 0 && visibleKnown.length === 0 && !knownUnread && <p className="py-8 text-center text-dim">{t("desktop_shell.search_empty")}</p>}
 
-      <section aria-labelledby="sdk-heading" className="shell-panel mt-3">
+      {showKnown && <ShellKnownTools known={{ ...known, tools: visibleKnown }} onRetry={onRescan} />}
+
+      <section aria-labelledby="sdk-heading" className="shell-panel mt-5">
         <h2 id="sdk-heading">
           <button type="button" aria-expanded={sdksOpen} onClick={() => setSdksOpen(!sdksOpen)} className="accent-hover flex min-h-11 w-full items-center gap-2 rounded-panel bg-transparent px-3 text-left font-medium">
             <span className="flex-1">

@@ -2,6 +2,7 @@ import type { UndoResult } from "../../shared/applyUndo";
 import type { CatalogInstallRequest, CatalogInstallResult, CatalogTool, CatalogVersion, ManagedInstallation } from "../catalog/types";
 import type {
   AndroidInventory,
+  KnownTool,
   ApplyToolResult,
   MissingPin,
   MiseStatus,
@@ -70,6 +71,7 @@ export interface ToolsApi {
   getPythonLauncherInfo: () => Promise<PythonSupplementalView>;
   getAndroidInventory: () => Promise<AndroidInventory>;
   getMsvcInventory: () => Promise<MsvcInventory>;
+  getKnownTools: () => Promise<KnownTool[]>;
   getRecoveryStatus: () => Promise<RecoveryView | null>;
   resumeApply: (journalId: string) => Promise<void>;
   rollBackApply: (journalId: string) => Promise<UndoResult>;

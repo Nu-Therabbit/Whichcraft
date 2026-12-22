@@ -8,6 +8,7 @@ pub mod configuration_secrets;
 pub mod env;
 pub mod installation;
 pub mod journal;
+pub mod known_tool;
 pub mod managed_tool;
 pub mod path;
 pub mod plan;

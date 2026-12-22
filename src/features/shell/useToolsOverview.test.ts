@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createWriteCoordinator } from "../../coordination/createWriteCoordinator";
 import type { EnvironmentApi } from "../environment/api";
 import type { ToolsApi } from "../tools/api";
-import type { ToolInstallationView } from "../tools/types";
+import type { KnownTool, ToolInstallationView } from "../tools/types";
 import { inst } from "../../test/toolsTestHarness";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 import { useToolsOverview } from "./useToolsOverview";
@@ -55,6 +55,7 @@ function makeTools(overrides: Partial<ToolsApi> = {}): ToolsApi {
       cmake: [],
     })),
     getMsvcInventory: vi.fn(async () => ({ instances: [], windowsSdks: [] })),
+    getKnownTools: vi.fn(async () => []),
     ...overrides,
   } as ToolsApi;
 }
@@ -287,6 +288,29 @@ describe("useToolsOverview rescan identity", () => {
       expect(result.current.byTool.java.installations).toEqual([]);
       expect(result.current.byTool.java.loading).toBe(false);
     });
+  });
+
+  it("keeps the newest known tools when an older read finishes last", async () => {
+    const known = (id: string): KnownTool => ({
+      id,
+      name: id,
+      commands: [id],
+      effective: { path: `C:\\${id}.exe`, directory: "C:\\", target: null },
+      shadowed: [],
+    });
+    let finishFirst!: (value: KnownTool[]) => void;
+    const getKnownTools = vi
+      .fn<() => Promise<KnownTool[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValue([known("new")]);
+    const environment = makeEnvironment({ getSelectedAccount: vi.fn(async () => null) });
+    const toolsApi = makeTools({ getKnownTools });
+    const { result } = renderHook(() => useToolsOverview(toolsApi, environment));
+
+    await act(() => result.current.rescan());
+    await waitFor(() => expect(result.current.known.tools).toEqual([known("new")]));
+    await act(async () => finishFirst([known("old")]));
+    expect(result.current.known).toEqual({ tools: [known("new")], loading: false, error: null });
   });
 
   it("surfaces account read failures instead of assuming local context", async () => {

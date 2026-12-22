@@ -1,5 +1,6 @@
 import type {
   AndroidInventory,
+  KnownTool,
   MsvcInventory,
   PythonSupplementalView,
   ToolInstallationView,
@@ -16,6 +17,8 @@ export type ToolOverviewSlice = {
   inFlightRequestId: number;
 };
 
+export type KnownToolsSlice = { tools: KnownTool[]; loading: boolean; error: string | null };
+
 /** The overview's read model: every tool's inventory, kept apart from the selected-tool store. */
 export type ToolsOverviewModel = {
   query: string;
@@ -29,6 +32,8 @@ export type ToolsOverviewModel = {
   sdkLoading: boolean;
   /** Some supplemental (Python/Android/MSVC) inventory failed to load. */
   sdkIncomplete: boolean;
+  /** Read apart from the cards, so neither waits for the other. */
+  known: KnownToolsSlice;
 };
 
 export type ToolsOverviewEvent =
@@ -46,6 +51,9 @@ export type ToolsOverviewEvent =
       msvc: MsvcInventory | null;
       incomplete: boolean;
     }
+  | { type: "knownToolsStarted" }
+  | { type: "knownToolsRead"; tools: KnownTool[] }
+  | { type: "knownToolsFailed"; error: string }
   | { type: "toolScanStarted"; tool: ToolKind; generation: number }
   | {
       type: "toolScanned";
@@ -84,6 +92,7 @@ export function initialToolsOverview(): ToolsOverviewModel {
     sdks: { android: null, msvc: null },
     sdkLoading: false,
     sdkIncomplete: false,
+    known: { tools: [], loading: false, error: null },
   };
 }
 
@@ -135,6 +144,12 @@ export function reduceToolsOverview(
         sdkIncomplete: event.incomplete,
         sdkLoading: false,
       };
+    case "knownToolsStarted":
+      return { ...model, known: { ...model.known, loading: true, error: null } };
+    case "knownToolsRead":
+      return { ...model, known: { tools: event.tools, loading: false, error: null } };
+    case "knownToolsFailed":
+      return { ...model, known: { tools: [], loading: false, error: event.error } };
     case "toolScanStarted":
       return withSlice(model, event.tool, {
         ...model.byTool[event.tool],

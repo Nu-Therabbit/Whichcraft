@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
 use crate::whichcraft::application::catalog::INSTALLATION_WRITE;
+use crate::whichcraft::application::known_tools::{find_known_tools, KnownToolView};
 use crate::whichcraft::application::path_cleanup::{build_path_cleanup_plan, PathCleanupPlan};
 use crate::whichcraft::application::profiles::{plan_profile_apply, profile_status};
 use crate::whichcraft::application::recovery::{
@@ -448,6 +449,11 @@ impl<B: EnvBackend> App<B> {
 
     pub fn msvc_inventory(&self) -> MsvcInventory {
         msvc_inventory(&*self.machine, &*self.sdk)
+    }
+
+    /// The known tools a new process would find on PATH; listed only.
+    pub fn known_tools(&self) -> Result<Vec<KnownToolView>, WhichcraftError> {
+        find_known_tools(&self.env, &*self.machine)
     }
 
     // --- uninstalling ---

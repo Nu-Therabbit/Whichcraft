@@ -132,6 +132,48 @@ fn normalize_dir_for_compare(dir: &str) -> String {
     dir.trim_end_matches(['\\', '/']).to_lowercase()
 }
 
+/// Expands `%NAME%` with `lookup`, once: variables inside a value stay as written.
+pub(crate) fn expand_once(s: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut result = String::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        match rest.find('%') {
+            None => {
+                result.push_str(rest);
+                break;
+            }
+            Some(start) => {
+                result.push_str(&rest[..start]);
+                rest = &rest[start + 1..];
+                match rest.find('%') {
+                    None => {
+                        // Unmatched % at end of string — keep as-is
+                        result.push('%');
+                        result.push_str(rest);
+                        break;
+                    }
+                    Some(end) => {
+                        let var_name = &rest[..end];
+                        rest = &rest[end + 1..];
+                        if var_name.is_empty() {
+                            // %% → literal %
+                            result.push('%');
+                        } else if let Some(val) = lookup(var_name) {
+                            result.push_str(&val);
+                        } else {
+                            // Unknown var: keep as-is and continue scanning
+                            result.push('%');
+                            result.push_str(var_name);
+                            result.push('%');
+                        }
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
 /// Pure matching engine — no registry/filesystem access, everything injected,
 /// so it's fully unit-testable without touching the real PATH or disk.
 pub fn check_command_with(

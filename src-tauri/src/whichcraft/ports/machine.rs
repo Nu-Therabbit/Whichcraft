@@ -7,7 +7,7 @@ use crate::whichcraft::domain::{ToolInstallation, ToolKind};
 pub trait Machine: Send + Sync {
     /// The installation of `tool` rooted at `root`, if there is one (it may run its version command).
     fn probe(&self, tool: ToolKind, root: &Path, managed: bool) -> Option<ToolInstallation>;
-    /// Whether a PATH folder exists. An access-denied folder counts as existing.
+    /// Whether a PATH folder, or a file in one, exists. Access denied counts as existing.
     fn dir_exists(&self, path: &str) -> bool;
     fn is_dir(&self, path: &Path) -> bool;
     fn is_file(&self, path: &Path) -> bool;

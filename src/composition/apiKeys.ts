@@ -73,6 +73,7 @@ export const TOOLS_API_KEYS = [
   "getPythonLauncherInfo",
   "getAndroidInventory",
   "getMsvcInventory",
+  "getKnownTools",
   "getRecoveryStatus",
   "resumeApply",
   "rollBackApply",
