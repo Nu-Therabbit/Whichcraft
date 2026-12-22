@@ -77,8 +77,6 @@
   },
   "overrides": {
     "dompurify": "^3.4.17",
-    "license-checker-rseidelsohn": {
-      "tar": "^8.0.2"
-    }
+    "tar": "^8.0.2"
   }
 }
