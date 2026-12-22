@@ -20,3 +20,7 @@
 ### Gate (2026-10-24)
 
 Not started. Tickets 19 and 20 have partial installed-candidate evidence and required blocked/not-run cases ([current report](../acceptance/2026-10-24/RESULT.md)). Neither suite has passed, so the legacy presentation stays. Successful builds, equivalent-tool flows and backend contracts do not waive the remaining acceptance gate.
+
+### Gate after 19 and 20 were closed (22 December 2026)
+
+The user closed 19 and 20 with cases still unverified; each ticket lists them. Closing them does not meet the first checklist item here. Do not remove the legacy presentation until the user accepts those open cases for this ticket or they pass.

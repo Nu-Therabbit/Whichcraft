@@ -4,7 +4,7 @@
 
 **Blocked by:** 18: เปิด UI ใหม่เป็นค่าเริ่มต้นใน candidate build พร้อม legacy fallback.
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Kind:** Acceptance / Windows end-to-end
 
@@ -52,3 +52,13 @@ The earlier absent-UAC-prompt block is superseded for the installed native-helpe
 ### Continuation (22 December 2026)
 
 The Registry failure, interruption and concurrency contracts passed again, and C-1 passed in the GUI with byte-exact Undo. UAC, account and GUI interruption cases remain open. Status stays ready-for-human; see the [report](../acceptance/2026-12-22/RESULT.md).
+
+### Closed by the user (22 December 2026)
+
+The user chose to close this ticket with the evidence collected so far. It is not a full pass, so the checklist stays unticked. Not verified:
+
+- UAC consent and cancellation on the current build (both passed on the 26 October build), and another administrator's account.
+- A-4 and A-6 in the installed GUI; their backend contracts pass.
+- T-3 tab count, PowerShell 7 and cmd AutoRun. E-4 is partial.
+
+Details are in the [report](../acceptance/2026-12-22/RESULT.md) and the earlier reports it names.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 18: เปิด UI ใหม่เป็นค่าเริ่มต้นใน candidate build พร้อม legacy fallback.
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Kind:** Acceptance / Windows end-to-end
 
@@ -50,3 +50,13 @@ F-4 passed in the verified production release GUI with real identical-version ma
 ### Continuation (22 December 2026)
 
 I-10, I-12, F-1, F-3, F-5, P-1, R-1, R-6, R-7, R-9, R-12, R-13, S-1 and S-2 were observed in the GUI, some with fixtures or Python in place of the exact tools. One stale-banner bug and four gaps were recorded. Status stays ready-for-human; see the [report](../acceptance/2026-12-22/RESULT.md).
+
+### Closed by the user (22 December 2026)
+
+The five findings of the 22 December run are fixed in `744ff6f`. The user chose to close this ticket with the evidence collected so far. It is not a full pass, so the checklist stays unticked. Not verified:
+
+- Not run: I-11 (wrong checksum in the GUI), R-3, R-4 and R-8.
+- Partial: I-8 (files of a cut-off install stay on disk), I-9, R-2 (MSI removal previewed, not executed) and R-5 (only with test folders, not under `C:\Program Files`). P-1 was checked with Python, not the exact Temurin versions.
+- The last two frontend fixes in `744ff6f` are covered by unit tests, not by a packaged build.
+
+Details are in the [report](../acceptance/2026-12-22/RESULT.md) and the earlier reports it names.

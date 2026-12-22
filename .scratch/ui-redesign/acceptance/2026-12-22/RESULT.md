@@ -85,4 +85,4 @@ Fixed after these checks, covered by unit tests and not yet run in a packaged bu
 - **Needs another machine or account:** clean install and upgrade, another administrator's credentials, PowerShell 7, cmd AutoRun.
 - **Still runnable here:** I-11, T-3, R-3, R-4, R-8, exact Temurin and Node fixtures, a real external MSI/Inno removal, and installer runs once the real installation may be touched.
 
-Tickets 18–20 stay open and 21 must not remove legacy.
+The user closed tickets 19 and 20 later the same day with these gates still open. Ticket 18 stays open, and 21 must not remove legacy until the user accepts the open cases or they pass.
