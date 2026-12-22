@@ -75,6 +75,7 @@ export const TOOLS_API_KEYS = [
   "getMsvcInventory",
   "getKnownTools",
   "getKnownToolVersions",
+  "getKnownToolManagers",
   "getRecoveryStatus",
   "resumeApply",
   "rollBackApply",

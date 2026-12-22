@@ -104,12 +104,16 @@ Perl ของ Git for Windows ไม่ควรขึ้นบนเครื�
 ตัดสินจากหลักฐานตามลำดับ และหยุดที่ข้อแรกที่ตรง:
 
 1. **Whichcraft:** ไฟล์อยู่ในที่เก็บการติดตั้งของแอป
-2. **rustup:** ไฟล์เป็น proxy ที่ชี้ไป `rustup.exe`
+2. **rustup:** ไฟล์เป็น proxy ของ rustup ตัดสินเฉพาะแถว Rust เพราะ `cargo install` วางโปรแกรมอื่นไว้ข้าง `rustup.exe` ด้วย
 3. **Scoop:** อยู่ใต้ `%USERPROFILE%\scoop` หรือ `%ProgramData%\scoop` หรือค่าใน `SCOOP` กับ `SCOOP_GLOBAL` [8] ไฟล์ใน `shims` มีไฟล์ `.shim` คู่กันที่บอกปลายทาง ให้แสดงปลายทางนั้น
-4. **Chocolatey:** อยู่ใน `%ChocolateyInstall%\bin` ซึ่งปกติคือ `C:\ProgramData\chocolatey\bin` [9]
+4. **Chocolatey:** อยู่ใต้ `%ChocolateyInstall%` ซึ่งปกติคือ `C:\ProgramData\chocolatey` shim อยู่ใน `bin` [9] ส่วนแพ็กเกจอย่าง MinGW ใส่โฟลเดอร์ใต้ `lib` ลงใน PATH
 5. **winget:** รายการถอนการติดตั้งที่ครอบไฟล์จริงมี `WinGetSourceIdentifier` ไม่ตัดสินจากพาธอย่างเดียว เพราะผู้ใช้ย้ายโฟลเดอร์ของ winget ได้ [10] วิธีนี้รู้เฉพาะแพ็กเกจแบบ portable ส่วนโปรแกรมที่ winget เปิดตัวติดตั้งปกติให้จะตกไปข้อ 7
 6. **ตัวติดตั้งของ .NET:** `dotnet.exe` อยู่ในโฟลเดอร์ที่ `HKLM\SOFTWARE\dotnet\Setup\InstalledVersions\<arch>\InstallLocation` ระบุ โดยอ่านจาก registry มุมมอง 32-bit เท่านั้น [11]
 7. **โปรแกรมอื่น:** รายการถอนการติดตั้งที่โฟลเดอร์ครอบไฟล์นั้น เช่น Git for Windows และ Docker Desktop ถ้าหลายรายการตรง ให้ใช้โฟลเดอร์ที่ลึกที่สุด ถ้าเป็น MSI ที่ไม่บอกโฟลเดอร์ เช่น GitHub CLI ให้ลองวิธีหาโฟลเดอร์ที่ `installer_catalog` ใช้กับ Node และ Go อยู่แล้ว
+
+รายการถอนการติดตั้งที่ระบุทั้งไดรฟ์หรือโฟลเดอร์ร่วม เช่น `C:\Program Files` ไม่นับ เพราะไม่ได้บอกอะไรเกี่ยวกับไฟล์ข้างใน
+
+ผู้ดูแลโหลดแยกจากรายชื่อและเวอร์ชัน เพราะการอ่านรายการถอนการติดตั้งใช้เวลาราว 2 วินาที
 
 ถ้าไม่ตรงข้อใด ให้แสดงว่าไม่ทราบ port `InstallerCatalog` ต้องอ่าน `WinGetSourceIdentifier` เพิ่ม และต้องมีทางอ่าน registry มุมมอง 32-bit สำหรับ .NET
 

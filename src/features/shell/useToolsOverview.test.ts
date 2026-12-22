@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createWriteCoordinator } from "../../coordination/createWriteCoordinator";
 import type { EnvironmentApi } from "../environment/api";
 import type { ToolsApi } from "../tools/api";
-import type { CopyVersion, KnownTool, ToolInstallationView } from "../tools/types";
+import type { CopyManager, CopyVersion, KnownTool, ToolInstallationView } from "../tools/types";
 import { inst } from "../../test/toolsTestHarness";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 import { useToolsOverview } from "./useToolsOverview";
@@ -35,6 +35,8 @@ function makeEnvironment(overrides: Partial<EnvironmentApi> = {}): EnvironmentAp
   };
 }
 
+type Deferred = { resolve: (value: CopyManager[]) => void; reject: (reason: Error) => void };
+
 function makeTools(overrides: Partial<ToolsApi> = {}): ToolsApi {
   return {
     listToolInstallations: vi.fn(async () => []),
@@ -57,6 +59,7 @@ function makeTools(overrides: Partial<ToolsApi> = {}): ToolsApi {
     getMsvcInventory: vi.fn(async () => ({ instances: [], windowsSdks: [] })),
     getKnownTools: vi.fn(async () => []),
     getKnownToolVersions: vi.fn(async () => []),
+    getKnownToolManagers: vi.fn(async () => []),
     ...overrides,
   } as ToolsApi;
 }
@@ -314,6 +317,60 @@ describe("useToolsOverview rescan identity", () => {
     await waitFor(() => expect(result.current.known.versions).toEqual({ "C:\\gh.exe": answer("2.0.0")[0] }));
     await act(async () => finishFirst(answer("1.0.0")));
     expect(result.current.known.versions).toEqual({ "C:\\gh.exe": answer("2.0.0")[0] });
+  });
+
+  it("reads the managers again once a rescan has refreshed the uninstall entries", async () => {
+    const tool: KnownTool = {
+      id: "gh",
+      name: "GitHub CLI",
+      commands: ["gh"],
+      effective: { path: "C:\\gh.exe", directory: "C:\\", target: null },
+      shadowed: [],
+    };
+    const environment = makeEnvironment({ getSelectedAccount: async () => null });
+    let refreshed = false;
+    const base = makeTools();
+    const listToolInstallations = vi.fn((async (kind, refreshCatalog) => {
+      if (refreshCatalog) refreshed = true;
+      return base.listToolInstallations(kind);
+    }) as typeof base.listToolInstallations);
+    const toolsApi = makeTools({
+      getKnownTools: vi.fn(async () => [tool]),
+      listToolInstallations,
+      getKnownToolManagers: vi.fn(async () => [{ path: "C:\\gh.exe", manager: refreshed ? { kind: "winget" as const } : null }]),
+    });
+    const { result } = renderHook(() => useToolsOverview(toolsApi, environment));
+    await waitFor(() => expect(result.current.known.managers).toEqual({ "C:\\gh.exe": null }));
+    await act(async () => result.current.rescan(true));
+    await waitFor(() => expect(result.current.known.managers).toEqual({ "C:\\gh.exe": { kind: "winget" } }));
+  });
+
+  it.each([
+    ["succeeds", (finish: Deferred) => finish.resolve([{ path: "C:\\gh.exe", manager: null }])],
+    ["fails", (finish: Deferred) => finish.reject(new Error("registry"))],
+  ])("keeps the refreshed managers when the read before the refresh %s last", async (_name, end) => {
+    const tool: KnownTool = {
+      id: "gh",
+      name: "GitHub CLI",
+      commands: ["gh"],
+      effective: { path: "C:\\gh.exe", directory: "C:\\", target: null },
+      shadowed: [],
+    };
+    const before = {} as Deferred;
+    const getKnownToolManagers = vi
+      .fn<() => Promise<CopyManager[]>>()
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((resolve, reject) => Object.assign(before, { resolve, reject })))
+      .mockResolvedValue([{ path: "C:\\gh.exe", manager: { kind: "winget" } }]);
+    const toolsApi = makeTools({ getKnownTools: vi.fn(async () => [tool]), getKnownToolManagers });
+    const environment = makeEnvironment({ getSelectedAccount: async () => null });
+    const { result } = renderHook(() => useToolsOverview(toolsApi, environment));
+    await waitFor(() => expect(result.current.known.managers).toEqual({}));
+    await act(async () => result.current.rescan(true));
+    const refreshed = { "C:\\gh.exe": { kind: "winget" } };
+    await waitFor(() => expect(result.current.known.managers).toEqual(refreshed));
+    await act(async () => end(before));
+    expect(result.current.known.managers).toEqual(refreshed);
   });
 
   it("does not ask for versions when no known tool is on PATH", async () => {

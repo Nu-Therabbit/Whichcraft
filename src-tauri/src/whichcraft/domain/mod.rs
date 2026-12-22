@@ -10,6 +10,7 @@ pub mod env;
 pub mod installation;
 pub mod journal;
 pub mod known_tool;
+pub mod managed_by;
 pub mod managed_tool;
 pub mod path;
 pub mod plan;

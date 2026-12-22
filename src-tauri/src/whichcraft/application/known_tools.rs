@@ -1,7 +1,7 @@
 //! Which known tools a new process would find on PATH. Only looks at files; it starts nothing.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -19,7 +19,7 @@ use crate::whichcraft::ports::machine::Machine;
 pub struct CommandCopy {
     pub path: String,
     pub directory: String,
-    /// The real file, when `path` leads to another one through a link.
+    /// The file that runs instead, when `path` is a link or one of Scoop's shims.
     pub target: Option<String>,
 }
 
@@ -78,7 +78,7 @@ fn view(
     let mut real_files: Vec<String> = Vec::new();
     let mut copies = hits.iter().filter_map(|hit| {
         let copy = command_copy(command, hit, machine);
-        let real = copy.target.as_ref().unwrap_or(&copy.path).to_lowercase();
+        let real = real_file(machine, &copy).to_string_lossy().to_lowercase();
         // PATH often names a folder twice, or a link and the folder it leads to.
         if real_files.contains(&real) {
             return None;
@@ -100,10 +100,10 @@ fn command_copy(command: &str, hit: &CommandHit, machine: &dyn Machine) -> Comma
     // The lookup spells extensions as PATHEXT does, in capitals; files on disk rarely are.
     let extension = hit.matched_file[command.len()..].to_ascii_lowercase();
     let path = format!(r"{base}\{command}{extension}");
-    let target = machine
-        .resolve_path(Path::new(&path))
-        .map(|real| without_verbatim_prefix(&real.to_string_lossy()))
-        .filter(|real| real.to_lowercase() != path.to_lowercase());
+    let target = resolved(machine, &path)
+        .map(|real| real.to_string_lossy().into_owned())
+        .filter(|real| real.to_lowercase() != path.to_lowercase())
+        .or_else(|| shim_target(machine, Path::new(&path)));
     CommandCopy {
         path,
         // `C:` alone would mean the current folder of that drive.
@@ -114,6 +114,62 @@ fn command_copy(command: &str, hit: &CommandHit, machine: &dyn Machine) -> Comma
         },
         target,
     }
+}
+
+/// The file one of Scoop's shims starts. The `.shim` beside it says so in a line such as
+/// `path = "C:\Users\me\scoop\apps\deno\current\deno.exe"` (`shim` in Scoop's lib/core.ps1).
+fn shim_target(machine: &dyn Machine, path: &Path) -> Option<String> {
+    let is_exe = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    let shim = path.with_extension("shim");
+    if !is_exe || !machine.is_file(&shim) {
+        return None;
+    }
+    let text = machine.read_text(&shim)?;
+    let target = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("path")?
+                .trim_start()
+                .strip_prefix('=')
+        })?
+        .trim()
+        .trim_matches('"');
+    let file = Path::new(target);
+    (file.is_absolute() && machine.is_file(file)).then(|| target.to_string())
+}
+
+/// The file behind a copy, after any shim and link.
+pub(super) fn real_file(machine: &dyn Machine, copy: &CommandCopy) -> PathBuf {
+    let file = copy.target.as_ref().unwrap_or(&copy.path);
+    resolved(machine, file).unwrap_or_else(|| file.into())
+}
+
+fn resolved(machine: &dyn Machine, path: &str) -> Option<PathBuf> {
+    let real = machine.resolve_path(Path::new(path))?;
+    Some(without_verbatim_prefix(&real.to_string_lossy()).into())
+}
+
+/// The command itself and every file a link or shim leads it to.
+pub(super) fn files_behind(machine: &dyn Machine, path: &str) -> Vec<PathBuf> {
+    let mut files = vec![PathBuf::from(path)];
+    files.extend(resolved(machine, path));
+    if let Some(target) = shim_target(machine, Path::new(path)) {
+        files.extend(resolved(machine, &target));
+        files.push(target.into());
+    }
+    files
+}
+
+/// A variable a new process gets; an empty one counts as not set.
+pub(super) fn variable<'a>(env: &'a HashMap<String, String>, name: &str) -> Option<&'a str> {
+    env.iter()
+        .find(|(set, _)| set.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+        .filter(|value| !value.is_empty())
 }
 
 /// Windows spells resolved paths `\\?\C:\…` and `\\?\UNC\server\…`, which nobody types.
@@ -202,6 +258,48 @@ mod tests {
             tools[0].effective.target.as_deref(),
             Some(r"C:\Packages\Deno\deno.exe")
         );
+    }
+
+    #[test]
+    fn a_scoop_shim_shows_the_file_it_starts() {
+        let real = r"C:\Users\me\scoop\apps\deno\current\deno.exe";
+        let machine = machine(&[r"C:\Users\me\scoop\shims\deno.exe", real]);
+        machine.add_text_file(
+            r"C:\Users\me\scoop\shims\deno.shim",
+            &format!("path = \"{real}\"\r\nargs = --quiet\r\n"),
+        );
+        // Scoop's own folder for the app is on PATH too: still one copy.
+        let tools = found(
+            "",
+            r"C:\Users\me\scoop\shims;C:\Users\me\scoop\apps\deno\current",
+            &machine,
+        );
+        assert_eq!(tools[0].effective.target.as_deref(), Some(real));
+        assert!(tools[0].shadowed.is_empty());
+    }
+
+    #[test]
+    fn a_broken_shim_is_shown_as_itself() {
+        for text in [
+            "",
+            "nonsense",
+            "path = \"C:\\gone\\deno.exe\"",
+            "path = deno.exe",
+        ] {
+            let machine = machine(&[r"C:\shims\deno.exe"]);
+            machine.add_text_file(r"C:\shims\deno.shim", text);
+            let tools = found("", r"C:\shims", &machine);
+            assert_eq!(lower(&tools[0].effective.path), r"c:\shims\deno.exe");
+            assert_eq!(tools[0].effective.target, None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_shim_file_says_nothing_about_a_script_beside_it() {
+        let machine = machine(&[r"C:\x\deno.cmd", r"C:\real\deno.exe"]);
+        machine.add_text_file(r"C:\x\deno.shim", r#"path = "C:\real\deno.exe""#);
+        let tools = found("", r"C:\x", &machine);
+        assert_eq!(tools[0].effective.target, None);
     }
 
     #[test]

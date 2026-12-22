@@ -7,6 +7,7 @@ pub mod configuration;
 mod configuration_tests;
 pub mod elevation;
 pub mod java_inventory;
+pub mod known_tool_managers;
 pub mod known_tool_versions;
 pub mod known_tools;
 #[cfg(test)]

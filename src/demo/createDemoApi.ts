@@ -382,6 +382,11 @@ export function createDemoApi(
       { path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe", version: { status: "read", version: "1.36.1" }, details: null },
       { path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe", version: { status: "read", version: "1.34.2" }, details: null },
     ],
+    getKnownToolManagers: async () => [
+      { path: "C:\\Users\\demo\\.cargo\\bin\\rustc.exe", manager: { kind: "rustup" } },
+      { path: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe", manager: { kind: "program", name: "Docker Desktop" } },
+      { path: "C:\\Users\\demo\\scoop\\shims\\kubectl.exe", manager: { kind: "scoop" } },
+    ],
     getWhichcraftSettings: async () => ({
       installStore: "C:\\Users\\demo\\AppData\\Local\\Whichcraft\\installs",
       scanRoots: [],

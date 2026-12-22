@@ -423,6 +423,7 @@ mod tests {
                 entry(&corretto, "Amazon Corretto 21"),
                 entry(&studio, "Android Studio"),
             ],
+            ..Default::default()
         };
         let views = list_tool_installations_with_options(
             &MemBackend::new(),

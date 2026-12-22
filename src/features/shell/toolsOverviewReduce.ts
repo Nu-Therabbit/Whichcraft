@@ -1,11 +1,13 @@
 import type {
   AndroidInventory,
   CopyVersion,
+  CopyManager,
   KnownTool,
   MsvcInventory,
   PythonSupplementalView,
   ToolInstallationView,
   ToolKind,
+  ManagedBy,
 } from "../tools/types";
 import { OVERVIEW_TOOL_KINDS } from "./overviewTools";
 
@@ -24,6 +26,8 @@ export type KnownToolsSlice = {
   error: string | null;
   /** By the copy's path; `null` until they have been read. A copy missing here could not be read. */
   versions: Record<string, CopyVersion> | null;
+  /** By path; `null` until they have been read. */
+  managers: Record<string, ManagedBy | null> | null;
 };
 
 /** The overview's read model: every tool's inventory, kept apart from the selected-tool store. */
@@ -63,6 +67,8 @@ export type ToolsOverviewEvent =
   | { type: "knownToolsFailed"; error: string }
   | { type: "knownVersionsRead"; versions: CopyVersion[] }
   | { type: "knownVersionsFailed" }
+  | { type: "knownManagersRead"; managers: CopyManager[] }
+  | { type: "knownManagersFailed" }
   | { type: "toolScanStarted"; tool: ToolKind; generation: number }
   | {
       type: "toolScanned";
@@ -101,7 +107,7 @@ export function initialToolsOverview(): ToolsOverviewModel {
     sdks: { android: null, msvc: null },
     sdkLoading: false,
     sdkIncomplete: false,
-    known: { tools: [], loading: false, error: null, versions: null },
+    known: { tools: [], loading: false, error: null, versions: null, managers: null },
   };
 }
 
@@ -156,11 +162,15 @@ export function reduceToolsOverview(
     case "knownToolsStarted":
       return { ...model, known: { ...model.known, loading: true, error: null } };
     case "knownToolsRead":
-      return { ...model, known: { tools: event.tools, loading: false, error: null, versions: null } };
+      return { ...model, known: { tools: event.tools, loading: false, error: null, versions: null, managers: null } };
     case "knownToolsFailed":
-      return { ...model, known: { tools: [], loading: false, error: event.error, versions: null } };
+      return { ...model, known: { tools: [], loading: false, error: event.error, versions: null, managers: null } };
     case "knownVersionsRead":
       return { ...model, known: { ...model.known, versions: Object.fromEntries(event.versions.map((copy) => [copy.path, copy])) } };
+    case "knownManagersRead":
+      return { ...model, known: { ...model.known, managers: Object.fromEntries(event.managers.map((copy) => [copy.path, copy.manager])) } };
+    case "knownManagersFailed":
+      return { ...model, known: { ...model.known, managers: model.known.managers ?? {} } };
     // The rows are useful without versions, so this only leaves every version unread.
     case "knownVersionsFailed":
       return { ...model, known: { ...model.known, versions: {} } };

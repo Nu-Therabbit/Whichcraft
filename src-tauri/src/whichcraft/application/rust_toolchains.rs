@@ -2,16 +2,20 @@
 //! proxies that may install a toolchain when run, so only `rustup.exe` itself and the compilers
 //! inside the toolchains are started.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::whichcraft::application::known_tool_versions::{
     NotReadReason, RustToolchain, Scan, VersionDetails, VersionRead,
 };
-use crate::whichcraft::application::known_tools::without_verbatim_prefix;
+use crate::whichcraft::application::known_tools::{
+    files_behind, variable, without_verbatim_prefix,
+};
 use crate::whichcraft::domain::known_tool::VersionCheck;
 use crate::whichcraft::domain::rustup::{
     obeys_no_auto_install, parse_toolchain_list, ListedToolchain, NO_AUTO_INSTALL, NO_TOOLCHAIN,
 };
+use crate::whichcraft::ports::machine::Machine;
 
 /// Reads the Rust behind the command at `path`; `check` asks one compiler for its version.
 pub(super) fn read_rust(
@@ -19,7 +23,7 @@ pub(super) fn read_rust(
     check: VersionCheck,
     path: &str,
 ) -> (VersionRead, Option<VersionDetails>) {
-    let rustup = match find_rustup(scan, path) {
+    let rustup = match find_rustup(scan.machine, &scan.env, path) {
         Rustup::NotUsed => return (scan.check(check, path), None),
         Rustup::Missing => None,
         Rustup::At(rustup) => Some(rustup),
@@ -70,7 +74,7 @@ pub(super) fn read_rust(
     )
 }
 
-enum Rustup {
+pub(super) enum Rustup {
     NotUsed,
     /// The command is in rustup's folder, but `rustup.exe` is not.
     Missing,
@@ -79,16 +83,20 @@ enum Rustup {
 
 /// Older releases make the proxies copies or hard links instead of symbolic links, so what tells is
 /// that `rustup.exe` lies next to the command, or that it is in Cargo's own folder.
-fn find_rustup(scan: &Scan, path: &str) -> Rustup {
-    let files = scan.files(path);
+pub(super) fn find_rustup(
+    machine: &dyn Machine,
+    env: &HashMap<String, String>,
+    path: &str,
+) -> Rustup {
+    let files = files_behind(machine, path);
     if let Some(rustup) = files
         .iter()
         .map(|file| file.with_file_name("rustup.exe"))
-        .find(|rustup| scan.machine.is_file(rustup))
+        .find(|rustup| machine.is_file(rustup))
     {
         return Rustup::At(rustup.to_string_lossy().into_owned());
     }
-    let cargo_bin = home(scan, "CARGO_HOME", ".cargo").map(|cargo| cargo.join("bin"));
+    let cargo_bin = home(env, "CARGO_HOME", ".cargo").map(|cargo| cargo.join("bin"));
     let in_cargo_bin = cargo_bin.is_some_and(|bin| {
         files.iter().any(|file| {
             file.parent()
@@ -102,10 +110,10 @@ fn find_rustup(scan: &Scan, path: &str) -> Rustup {
     }
 }
 
-fn home(scan: &Scan, variable: &str, default: &str) -> Option<PathBuf> {
-    scan.variable(variable)
+fn home(env: &HashMap<String, String>, name: &str, default: &str) -> Option<PathBuf> {
+    variable(env, name)
         .map(PathBuf::from)
-        .or_else(|| Some(Path::new(scan.variable("USERPROFILE")?).join(default)))
+        .or_else(|| Some(Path::new(variable(env, "USERPROFILE")?).join(default)))
 }
 
 /// The toolchains with the active and default one marked, or `None` when this rustup is too old to
@@ -125,7 +133,7 @@ fn list_toolchains(scan: &Scan, rustup: &str) -> Option<Vec<ListedToolchain>> {
 
 /// The names rustup's folder shows by itself.
 fn toolchains_on_disk(scan: &Scan) -> Vec<ListedToolchain> {
-    let Some(rustup_home) = home(scan, "RUSTUP_HOME", ".rustup") else {
+    let Some(rustup_home) = home(&scan.env, "RUSTUP_HOME", ".rustup") else {
         return Vec::new();
     };
     let mut toolchains: Vec<ListedToolchain> = scan
@@ -169,7 +177,6 @@ mod tests {
         read_known_tool_versions, CopyVersion,
     };
     use crate::whichcraft::fake::{FakeMachine, FakeProcessRunner};
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     const BIN: &str = r"C:\Users\me\.cargo\bin";
@@ -400,6 +407,33 @@ mod tests {
             processes.asked.lock().unwrap()[0].0.env["RUSTUP_TOOLCHAIN"],
             "whichcraft-version-check"
         );
+    }
+
+    #[test]
+    fn a_shim_of_a_proxy_is_not_run() {
+        let rust = rustup(NEW, "stable (active, default) C:\\r\\stable\n")
+            .toolchain(r"C:\r\stable", "1.100.1");
+        rust.machine.add_file(r"C:\shims\rustc.exe");
+        rust.machine.add_text_file(
+            r"C:\shims\rustc.shim",
+            &format!("path = \"{BIN}\\rustc.exe\""),
+        );
+        let (copy, processes) = rust.read(r"C:\shims");
+        assert_eq!(copy.version, read("1.100.1"));
+        let asked = processes.asked.lock().unwrap();
+        assert!(!asked.iter().any(|(s, _)| s.program.contains("shims")));
+    }
+
+    #[test]
+    fn a_leftover_shim_does_not_hide_that_a_link_is_a_proxy() {
+        let rust = rustup(NEW, "stable (active, default) C:\\r\\stable\n")
+            .toolchain(r"C:\r\stable", "1.100.1");
+        rust.machine.add_file_link(r"D:\bin\rustc.exe", RUSTUP);
+        rust.machine.add_file(r"C:\other\rustc.exe");
+        rust.machine
+            .add_text_file(r"D:\bin\rustc.shim", r#"path = "C:\other\rustc.exe""#);
+        let (copy, _) = rust.read(r"D:\bin");
+        assert_eq!(copy.version, read("1.100.1"));
     }
 
     #[test]

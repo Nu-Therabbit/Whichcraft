@@ -43,6 +43,7 @@ export function useToolsOverview(
   const [model, dispatch] = useReducer(reduceToolsOverview, undefined, initialToolsOverview);
 
   const requestId = useRef(0);
+  const managersRequestId = useRef(0);
   const activeScan = useRef<ActiveScan>(RETIRED_SCAN);
 
   const loadTool = useCallback(
@@ -70,6 +71,21 @@ export function useToolsOverview(
     [coordination, tools],
   );
 
+  const loadKnownManagers = useCallback(
+    async (generation: number) => {
+      // One rescan can ask twice, so the generation alone does not tell which answer is newest.
+      const request = ++managersRequestId.current;
+      const isNewest = () => generation === requestId.current && request === managersRequestId.current;
+      try {
+        const managers = await tools.getKnownToolManagers();
+        if (isNewest()) dispatch({ type: "knownManagersRead", managers });
+      } catch {
+        if (isNewest()) dispatch({ type: "knownManagersFailed" });
+      }
+    },
+    [tools],
+  );
+
   const loadKnownTools = useCallback(
     async (generation: number) => {
       dispatch({ type: "knownToolsStarted" });
@@ -78,6 +94,7 @@ export function useToolsOverview(
         if (generation !== requestId.current) return;
         dispatch({ type: "knownToolsRead", tools: found });
         if (found.length === 0) return;
+        void loadKnownManagers(generation);
       } catch (err) {
         if (generation === requestId.current) dispatch({ type: "knownToolsFailed", error: String(err) });
         return;
@@ -89,7 +106,7 @@ export function useToolsOverview(
         if (generation === requestId.current) dispatch({ type: "knownVersionsFailed" });
       }
     },
-    [tools],
+    [loadKnownManagers, tools],
   );
 
   const rescan = useCallback(async (refreshCatalog = false) => {
@@ -141,9 +158,11 @@ export function useToolsOverview(
     const [first, ...remaining] = OVERVIEW_TOOL_KINDS;
     if (refreshCatalog) await loadTool(first, generation, accountToken, true);
     if (generation !== requestId.current) return;
+    // The first answer may have come from uninstall entries read before this refresh.
+    if (refreshCatalog) void loadKnownManagers(generation);
     await Promise.all((refreshCatalog ? remaining : OVERVIEW_TOOL_KINDS).map((tool) => loadTool(tool, generation, accountToken)));
     if (generation === requestId.current) dispatch({ type: "scanFinished" });
-  }, [coordination, environment, loadKnownTools, loadTool, tools]);
+  }, [coordination, environment, loadKnownManagers, loadKnownTools, loadTool, tools]);
 
   useEffect(() => {
     void rescan();

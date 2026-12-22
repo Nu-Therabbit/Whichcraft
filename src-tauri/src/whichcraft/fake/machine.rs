@@ -23,6 +23,7 @@ struct State {
     links: Vec<(PathBuf, PathBuf)>,
     reparse_points: Vec<PathBuf>,
     vars: HashMap<String, String>,
+    texts: Vec<(PathBuf, String)>,
 }
 
 fn key(p: &Path) -> String {
@@ -42,6 +43,12 @@ impl FakeMachine {
 
     pub fn add_file(&self, path: &str) {
         self.state.lock().unwrap().files.push(path.into());
+    }
+
+    pub fn add_text_file(&self, path: &str, text: &str) {
+        self.add_file(path);
+        let mut s = self.state.lock().unwrap();
+        s.texts.push((path.into(), text.into()));
     }
 
     /// A symbolic link at `path` that opens `target`.
@@ -150,8 +157,10 @@ impl Machine for FakeMachine {
         }
         out
     }
-    fn read_text(&self, _path: &Path) -> Option<String> {
-        None
+    fn read_text(&self, path: &Path) -> Option<String> {
+        let s = self.state.lock().unwrap();
+        let (_, text) = s.texts.iter().find(|(file, _)| same(file, path))?;
+        Some(text.clone())
     }
     fn is_reparse_point(&self, path: &Path) -> bool {
         self.state

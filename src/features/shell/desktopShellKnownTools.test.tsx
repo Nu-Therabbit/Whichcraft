@@ -8,7 +8,7 @@ import { UndoProvider } from "../../contexts/UndoContext";
 import type { WhichcraftApi } from "../../contracts";
 import { WriteCoordinatorProvider } from "../../coordination/WriteCoordinatorContext";
 import { fakeApi, inst } from "../../test/toolsTestHarness";
-import type { CopyVersion, KnownTool, VersionNotReadReason } from "../tools/types";
+import type { CopyVersion, KnownTool, ManagedBy, VersionNotReadReason } from "../tools/types";
 import { DesktopShellApp } from "./DesktopShellApp";
 
 const rust: KnownTool = {
@@ -216,6 +216,47 @@ describe("known tools on the Developer tools page", () => {
     const list = await within(await section()).findByRole("list", { name: "Installed .NET SDKs" });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["10.0.405", "9.0.308"]);
     expect(await section()).toHaveTextContent("global.json");
+  });
+
+  it.each<[ManagedBy | null, string]>([
+    [{ kind: "whichcraft" }, "Managed by Whichcraft"],
+    [{ kind: "rustup" }, "Managed by rustup"],
+    [{ kind: "scoop" }, "Managed by Scoop"],
+    [{ kind: "chocolatey" }, "Managed by Chocolatey"],
+    [{ kind: "winget" }, "Managed by winget"],
+    [{ kind: "dotnetInstaller" }, "Installed by the .NET installer"],
+    [{ kind: "program", name: "Docker Desktop" }, "Installed app: Docker Desktop"],
+    [null, "Manager not known"],
+  ])("says what manages a tool: %o", async (manager, text) => {
+    show({
+      getKnownTools: async () => [rust],
+      getKnownToolManagers: async () => [{ path: rust.effective.path, manager }],
+    });
+    expect(await within(await section()).findByText(text)).toBeInTheDocument();
+  });
+
+  it("says what manages each copy, before the versions arrive", async () => {
+    show({
+      getKnownTools: async () => [gh],
+      getKnownToolVersions: () => new Promise(() => {}),
+      getKnownToolManagers: async () => [
+        { path: gh.effective.path, manager: { kind: "program", name: "GitHub CLI" } },
+        { path: gh.shadowed[0].path, manager: { kind: "scoop" } },
+      ],
+    });
+    const list = within(await section());
+    expect(await list.findByText("Installed app: GitHub CLI")).toBeInTheDocument();
+    expect(list.getByText("Managed by Scoop")).toBeInTheDocument();
+  });
+
+  it("does not claim a manager when they could not be read", async () => {
+    show({
+      getKnownTools: async () => [rust],
+      getKnownToolManagers: async () => {
+        throw new Error("registry");
+      },
+    });
+    expect(await within(await section()).findByText("Manager not known")).toBeInTheDocument();
   });
 
   it("lists the SDKs of a shadowed copy too", async () => {

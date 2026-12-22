@@ -1,12 +1,15 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::WhichcraftError;
+use crate::whichcraft::domain::managed_by::InstalledProgram;
 use crate::whichcraft::ports::installer_catalog::{CatalogEntry, InstallerCatalog};
 
 /// Knows only the entries a test gives it; anything else is a plain folder.
 #[derive(Default)]
 pub struct FakeInstallerCatalog {
     pub entries: Vec<CatalogEntry>,
+    pub programs: Vec<InstalledProgram>,
+    pub dotnet_roots: Vec<PathBuf>,
 }
 
 impl InstallerCatalog for FakeInstallerCatalog {
@@ -23,6 +26,12 @@ impl InstallerCatalog for FakeInstallerCatalog {
             .iter()
             .map(|e| e.install_root.clone())
             .collect()
+    }
+    fn programs(&self) -> Vec<InstalledProgram> {
+        self.programs.clone()
+    }
+    fn dotnet_roots(&self) -> Vec<PathBuf> {
+        self.dotnet_roots.clone()
     }
 }
 

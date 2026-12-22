@@ -162,6 +162,17 @@ export type VersionNotReadReason =
 
 export type VersionRead = { status: "read"; version: string } | { status: "notRead"; reason: VersionNotReadReason };
 
+/** What installed a tool, and so what updates it. */
+export type ManagedBy =
+  | { kind: "whichcraft" | "rustup" | "scoop" | "chocolatey" | "winget" | "dotnetInstaller" }
+  | { kind: "program"; /** As Windows' list of installed apps names it. */ name: string };
+
+/** The manager of the known tool's copy at `path`; `null` when nothing tells. */
+export interface CopyManager {
+  path: string;
+  manager: ManagedBy | null;
+}
+
 /** The version of the known tool's copy at `path`. */
 export interface CopyVersion {
   path: string;

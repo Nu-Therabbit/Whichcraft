@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::env_store::EnvBackend;
 use crate::error::WhichcraftError;
-use crate::whichcraft::application::known_tools::{find_known_tools, without_verbatim_prefix};
+use crate::whichcraft::application::known_tools::{files_behind, find_known_tools, variable};
 use crate::whichcraft::application::rust_toolchains::read_rust;
 use crate::whichcraft::domain::dotnet_sdk::{parse_sdk_list, DotnetSdk};
 use crate::whichcraft::domain::known_tool::{
@@ -147,7 +147,7 @@ pub fn read_known_tool_versions<B: EnvBackend>(
 pub(super) struct Scan<'a> {
     pub(super) machine: &'a dyn Machine,
     processes: &'a dyn ProcessRunner,
-    env: HashMap<String, String>,
+    pub(super) env: HashMap<String, String>,
     folder: Option<PathBuf>,
 }
 
@@ -218,25 +218,12 @@ impl Scan<'_> {
 
     /// A variable a new process gets; an empty one counts as not set.
     pub(super) fn variable(&self, name: &str) -> Option<&str> {
-        self.env
-            .iter()
-            .find(|(set, _)| set.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-            .filter(|value| !value.is_empty())
+        variable(&self.env, name)
     }
 
-    /// The file itself and, for a link, the file it leads to.
-    pub(super) fn files(&self, path: &str) -> Vec<PathBuf> {
-        let target = self
-            .machine
-            .resolve_path(Path::new(path))
-            .map(|real| PathBuf::from(without_verbatim_prefix(&real.to_string_lossy())));
-        std::iter::once(PathBuf::from(path)).chain(target).collect()
-    }
-
-    /// Why this file must not be run, judged by its own path and, for a link, by where it leads.
+    /// Why this file must not be run, judged by its own path and by the files it leads to.
     fn refusal(&self, program: &str) -> Option<NotReadReason> {
-        let files = self.files(program);
+        let files = files_behind(self.machine, program);
         let any = |test: &dyn Fn(&Path) -> bool| files.iter().any(|file| test(file));
         let is_exe = |file: &Path| {
             file.extension()

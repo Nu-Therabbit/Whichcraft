@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::WhichcraftError;
+use crate::whichcraft::domain::managed_by::InstalledProgram;
 use crate::whichcraft::domain::{InstallerKind, ToolKind};
 use crate::whichcraft::tools::paths_equal;
 
@@ -29,6 +30,16 @@ pub trait InstallerCatalog: Send + Sync {
 
     /// Every folder an uninstall entry names, so tools installed there can be found.
     fn install_roots(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// Every uninstall entry that says where its program is, to tell what a file belongs to.
+    fn programs(&self) -> Vec<InstalledProgram> {
+        Vec::new()
+    }
+
+    /// The folders .NET's installer registered `dotnet.exe` in.
+    fn dotnet_roots(&self) -> Vec<PathBuf> {
         Vec::new()
     }
 
@@ -100,7 +111,11 @@ mod tests {
     }
 
     fn kind(entries: Vec<CatalogEntry>, tool: ToolKind, root: &str) -> InstallerKind {
-        FakeInstallerCatalog { entries }.kind_for_root(tool, Path::new(root))
+        FakeInstallerCatalog {
+            entries,
+            ..Default::default()
+        }
+        .kind_for_root(tool, Path::new(root))
     }
 
     #[test]

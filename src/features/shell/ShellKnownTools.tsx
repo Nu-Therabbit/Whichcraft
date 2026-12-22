@@ -1,6 +1,6 @@
 import { Button } from "../../components/ui/Button";
 import { useI18n } from "../../hooks/useI18n";
-import type { VersionDetails, VersionNotReadReason, VersionRead } from "../tools/types";
+import type { ManagedBy, VersionDetails, VersionNotReadReason, VersionRead } from "../tools/types";
 import type { KnownToolsSlice } from "./toolsOverviewReduce";
 import { useKnownToolActions } from "./useKnownToolActions";
 
@@ -37,6 +37,33 @@ function CopyVersionText({
   if (!versions)
     return <span className="text-xs text-muted">{t("desktop_shell.known_version_reading")}</span>;
   return <VersionText read={versions[path]?.version ?? { status: "notRead", reason: "failed" }} />;
+}
+
+/** Names of programs, which are never translated. */
+const MANAGER_NAME = {
+  whichcraft: "Whichcraft",
+  rustup: "rustup",
+  scoop: "Scoop",
+  chocolatey: "Chocolatey",
+  winget: "winget",
+} as const;
+
+function managerText(manager: ManagedBy | null | undefined, t: ReturnType<typeof useI18n>["t"]) {
+  if (!manager) return t("desktop_shell.known_manager_unknown");
+  switch (manager.kind) {
+    case "program":
+      return t("desktop_shell.known_manager_program", { name: manager.name });
+    case "dotnetInstaller":
+      return t("desktop_shell.known_manager_dotnet");
+    default:
+      return t("desktop_shell.known_managed_by", { name: MANAGER_NAME[manager.kind] });
+  }
+}
+
+function ManagerText({ path, managers }: { path: string; managers: KnownToolsSlice["managers"] }) {
+  const { t } = useI18n();
+  if (!managers) return null;
+  return <span className="text-xs text-muted">{managerText(managers[path], t)}</span>;
 }
 
 /** The versions a command picks between, and what can make a project get another one. */
@@ -86,7 +113,7 @@ function Details({ details }: { details: VersionDetails | null | undefined }) {
 
 /** The known tools a new process finds on PATH: a plain list, so it does not look switchable. */
 export function ShellKnownTools({
-  known: { tools, loading, error, versions },
+  known: { tools, loading, error, versions, managers },
   onRetry,
 }: {
   known: KnownToolsSlice;
@@ -133,6 +160,7 @@ export function ShellKnownTools({
                     {tool.name}
                   </span>
                   <CopyVersionText path={tool.effective.path} versions={versions} />
+                  <ManagerText path={tool.effective.path} managers={managers} />
                 </p>
                 <p className="font-mono text-xs wrap-anywhere" translate="no">
                   {tool.effective.path}
@@ -151,7 +179,8 @@ export function ShellKnownTools({
                     <span className="font-mono" translate="no">
                       {copy.path}
                     </span>{" "}
-                    <CopyVersionText path={copy.path} versions={versions} />
+                    <CopyVersionText path={copy.path} versions={versions} />{" "}
+                    <ManagerText path={copy.path} managers={managers} />
                     <Details details={versions?.[copy.path]?.details} />
                   </div>
                 ))}

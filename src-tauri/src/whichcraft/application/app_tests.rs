@@ -809,6 +809,7 @@ impl InstallerCatalogSource for SharedEntries {
     fn load(&self) -> Result<Box<dyn InstallerCatalog>, WhichcraftError> {
         Ok(Box::new(FakeInstallerCatalog {
             entries: self.0.lock().unwrap().clone(),
+            ..Default::default()
         }))
     }
 }

@@ -7,11 +7,13 @@ use winreg::enums::*;
 use winreg::RegKey;
 
 use crate::error::WhichcraftError;
+use crate::whichcraft::domain::managed_by::InstalledProgram;
 use crate::whichcraft::domain::InstallerKind;
 use crate::whichcraft::ports::installer_catalog::{CatalogEntry, InstallerCatalog};
 
 pub struct WinInstallerCatalog {
     index: Vec<UninstallRow>,
+    dotnet_roots: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +22,7 @@ struct UninstallRow {
     display_name: String,
     uninstall_command: Option<String>,
     windows_installer: bool,
+    from_winget: bool,
     kind: InstallerKind,
 }
 
@@ -46,7 +49,10 @@ impl WinInstallerCatalog {
                 }
             }
         }
-        Ok(Self { index: rows })
+        Ok(Self {
+            index: rows,
+            dotnet_roots: read_dotnet_roots(),
+        })
     }
 
     fn match_root(&self, root: &Path) -> Vec<CatalogEntry> {
@@ -136,6 +142,12 @@ impl InstallerCatalog for SharedCatalog {
     fn install_roots(&self) -> Vec<PathBuf> {
         self.0.install_roots()
     }
+    fn programs(&self) -> Vec<InstalledProgram> {
+        self.0.programs()
+    }
+    fn dotnet_roots(&self) -> Vec<PathBuf> {
+        self.0.dotnet_roots()
+    }
 }
 
 impl InstallerCatalog for WinInstallerCatalog {
@@ -148,6 +160,41 @@ impl InstallerCatalog for WinInstallerCatalog {
             .filter_map(|row| row.install_root.clone())
             .collect()
     }
+    fn programs(&self) -> Vec<InstalledProgram> {
+        self.index
+            .iter()
+            .filter_map(|row| {
+                let root = row.install_root.as_ref()?.to_string_lossy();
+                Some(InstalledProgram {
+                    // Some installers write the folder in quotes.
+                    root: root.trim_matches('"').into(),
+                    name: row.display_name.clone(),
+                    from_winget: row.from_winget,
+                })
+            })
+            .collect()
+    }
+    fn dotnet_roots(&self) -> Vec<PathBuf> {
+        self.dotnet_roots.clone()
+    }
+}
+
+/// Where .NET is installed, for each architecture. Only the 32-bit view of the registry has it:
+/// https://github.com/dotnet/designs/blob/main/accepted/2020/install-locations.md
+fn read_dotnet_roots() -> Vec<PathBuf> {
+    let Ok(versions) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
+        r"SOFTWARE\dotnet\Setup\InstalledVersions",
+        KEY_READ | KEY_WOW64_32KEY,
+    ) else {
+        return Vec::new();
+    };
+    versions
+        .enum_keys()
+        .filter_map(Result::ok)
+        .filter_map(|arch| versions.open_subkey(arch).ok())
+        .filter_map(|arch| arch.get_value::<String, _>("InstallLocation").ok())
+        .map(PathBuf::from)
+        .collect()
 }
 
 fn collect_uninstall_keys(uninstall: &RegKey, out: &mut Vec<UninstallRow>) {
@@ -163,6 +210,7 @@ fn collect_uninstall_keys(uninstall: &RegKey, out: &mut Vec<UninstallRow>) {
         let uninstall_string: String = key.get_value("UninstallString").unwrap_or_default();
         let windows_installer: u32 = key.get_value("WindowsInstaller").unwrap_or(0);
         let is_msi = windows_installer == 1;
+        let winget_source: String = key.get_value("WinGetSourceIdentifier").unwrap_or_default();
         let kind = classify_installer(&display_name, is_msi, &uninstall_string);
         let install_root = if install_location.trim().is_empty() {
             None
@@ -178,6 +226,7 @@ fn collect_uninstall_keys(uninstall: &RegKey, out: &mut Vec<UninstallRow>) {
                 Some(uninstall_string)
             },
             windows_installer: is_msi,
+            from_winget: !winget_source.is_empty(),
             kind,
         });
     }
@@ -214,6 +263,7 @@ const PRIMARY_FILES: &[(&str, usize)] = &[
     ("go.exe", 1),
     ("java.exe", 1),
     ("git.exe", 1),
+    ("gh.exe", 0),
 ];
 
 /// Where an MSI installed its product when the uninstall entry has no InstallLocation (Node, Go).
@@ -386,6 +436,38 @@ mod tests {
             .get_or_load(now, reuse, || counting_load(&loads))
             .unwrap();
         assert_eq!(loads.get(), 1);
+    }
+
+    #[test]
+    fn programs_say_which_entries_winget_wrote_and_drop_quotes() {
+        let row = |root: Option<&str>, from_winget| UninstallRow {
+            install_root: root.map(PathBuf::from),
+            display_name: "Tool".into(),
+            uninstall_command: None,
+            windows_installer: false,
+            from_winget,
+            kind: InstallerKind::FolderOnly,
+        };
+        let catalog = WinInstallerCatalog {
+            index: vec![
+                row(Some("\"C:\\quoted\""), false),
+                row(None, false),
+                row(Some(r"C:\portable"), true),
+            ],
+            dotnet_roots: Vec::new(),
+        };
+        let programs: Vec<_> = catalog
+            .programs()
+            .into_iter()
+            .map(|program| (program.root, program.from_winget))
+            .collect();
+        assert_eq!(
+            programs,
+            [
+                (PathBuf::from(r"C:\quoted"), false),
+                (PathBuf::from(r"C:\portable"), true)
+            ]
+        );
     }
 
     #[test]

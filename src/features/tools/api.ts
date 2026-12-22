@@ -3,6 +3,7 @@ import type { CatalogInstallRequest, CatalogInstallResult, CatalogTool, CatalogV
 import type {
   AndroidInventory,
   CopyVersion,
+  CopyManager,
   KnownTool,
   ApplyToolResult,
   MissingPin,
@@ -75,6 +76,8 @@ export interface ToolsApi {
   getKnownTools: () => Promise<KnownTool[]>;
   /** Runs the tools `getKnownTools` lists, so it answers later. */
   getKnownToolVersions: () => Promise<CopyVersion[]>;
+  /** Reads the uninstall entries, which takes a few seconds. */
+  getKnownToolManagers: () => Promise<CopyManager[]>;
   getRecoveryStatus: () => Promise<RecoveryView | null>;
   resumeApply: (journalId: string) => Promise<void>;
   rollBackApply: (journalId: string) => Promise<UndoResult>;

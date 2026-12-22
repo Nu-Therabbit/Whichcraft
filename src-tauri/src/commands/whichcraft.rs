@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::WhichcraftError;
 use crate::whichcraft::application::app::DownloadSize;
+use crate::whichcraft::application::known_tool_managers::CopyManager;
 use crate::whichcraft::application::known_tool_versions::CopyVersion;
 use crate::whichcraft::application::known_tools::KnownToolView;
 use crate::whichcraft::application::path_cleanup::PathCleanupPlan;
@@ -243,6 +244,11 @@ pub async fn whichcraft_known_tools() -> Result<Vec<KnownToolView>, WhichcraftEr
 #[tauri::command]
 pub async fn whichcraft_known_tool_versions() -> Result<Vec<CopyVersion>, WhichcraftError> {
     off_main(move || windows_app().known_tool_versions()).await
+}
+
+#[tauri::command]
+pub async fn whichcraft_known_tool_managers() -> Result<Vec<CopyManager>, WhichcraftError> {
+    off_main(move || windows_app().known_tool_managers()).await
 }
 
 #[tauri::command]

@@ -1,6 +1,6 @@
 # 04: บอกผู้ดูแลของแต่ละเครื่องมือ
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 01
 Spec: [Known tools](../spec.md) — ผู้ดูแล
@@ -11,17 +11,25 @@ Spec: [Known tools](../spec.md) — ผู้ดูแล
 
 ## Acceptance
 
-- [ ] ตัดสินตามลำดับเจ็ดข้อใน spec และหยุดที่ข้อแรกที่ตรง: Whichcraft, rustup, Scoop, Chocolatey, winget, ตัวติดตั้งของ .NET, รายการถอนการติดตั้งอื่น
-- [ ] winget ตัดสินจาก `WinGetSourceIdentifier` มี test ที่ย้ายโฟลเดอร์แพ็กเกจไปที่อื่น
-- [ ] .NET อ่าน `InstallLocation` จาก registry มุมมอง 32-bit
-- [ ] ถ้าหลายรายการถอนการติดตั้งครอบไฟล์เดียวกัน ใช้โฟลเดอร์ที่ลึกที่สุด kubectl ขึ้นว่า Docker Desktop และไฟล์ใต้โฟลเดอร์ของ Git ขึ้นว่า Git for Windows (ทดสอบด้วยข้อมูลจำลอง เพราะเครื่องนี้ไม่มี Perl ใน PATH ของ registry)
-- [ ] ลองวิธีหาโฟลเดอร์ MSI เดิมกับ GitHub CLI ถ้าหาไม่ได้ ให้แสดงว่าไม่ทราบ และบันทึกผลใน Comments
-- [ ] shim ของ Scoop แสดงปลายทางจากไฟล์ `.shim` ถ้าไฟล์เสียให้แสดงตัว shim
-- [ ] `SCOOP`, `SCOOP_GLOBAL` และ `ChocolateyInstall` ที่ตั้งไว้เองมีผล
-- [ ] ไม่มีหลักฐานให้แสดงว่าไม่ทราบ ไม่เดาจากชื่อไฟล์
-- [ ] ข้อมูลใหม่ใน `InstallerCatalog` ไม่เปลี่ยนชนิดตัวติดตั้งและวิธีถอนของเครื่องมือหกตัวเดิม
-- [ ] ข้อความใหม่ครบหกภาษา
+- [x] ตัดสินตามลำดับเจ็ดข้อใน spec และหยุดที่ข้อแรกที่ตรง: Whichcraft, rustup, Scoop, Chocolatey, winget, ตัวติดตั้งของ .NET, รายการถอนการติดตั้งอื่น
+- [x] winget ตัดสินจาก `WinGetSourceIdentifier` มี test ที่ย้ายโฟลเดอร์แพ็กเกจไปที่อื่น
+- [x] .NET อ่าน `InstallLocation` จาก registry มุมมอง 32-bit
+- [x] ถ้าหลายรายการถอนการติดตั้งครอบไฟล์เดียวกัน ใช้โฟลเดอร์ที่ลึกที่สุด kubectl ขึ้นว่า Docker Desktop และไฟล์ใต้โฟลเดอร์ของ Git ขึ้นว่า Git for Windows (ทดสอบด้วยข้อมูลจำลอง เพราะเครื่องนี้ไม่มี Perl ใน PATH ของ registry)
+- [x] ลองวิธีหาโฟลเดอร์ MSI เดิมกับ GitHub CLI ถ้าหาไม่ได้ ให้แสดงว่าไม่ทราบ และบันทึกผลใน Comments
+- [x] shim ของ Scoop แสดงปลายทางจากไฟล์ `.shim` ถ้าไฟล์เสียให้แสดงตัว shim
+- [x] `SCOOP`, `SCOOP_GLOBAL` และ `ChocolateyInstall` ที่ตั้งไว้เองมีผล
+- [x] ไม่มีหลักฐานให้แสดงว่าไม่ทราบ ไม่เดาจากชื่อไฟล์
+- [x] ข้อมูลใหม่ใน `InstallerCatalog` ไม่เปลี่ยนชนิดตัวติดตั้งและวิธีถอนของเครื่องมือหกตัวเดิม
+- [x] ข้อความใหม่ครบหกภาษา
 
 ## Not in this ticket
 
 ปุ่มอัปเดตหรือถอนผ่านผู้ดูแล
+
+## Comments
+
+- 2026-12-22 GitHub CLI: วิธีหาโฟลเดอร์ MSI เดิมใช้ได้ เพิ่ม `gh.exe` ท้าย `PRIMARY_FILES` แล้วพบ `C:\Program Files\GitHub CLI` ไฟล์ที่ใช้หาเครื่องมือเดิมยังมาก่อนเสมอ
+- รายการถอนการติดตั้งของ .NET SDK ไม่ระบุโฟลเดอร์ จึงต้องใช้ข้อ 6 ตามที่ spec คาดไว้
+- ข้อความของโปรแกรมทั่วไปใช้ "Installed app: ชื่อ" ไม่ใช่ "Managed by" เพราะชื่อนั้นคือรายการใน Installed apps ของ Windows ซึ่งอาจเป็นตัวเครื่องมือเอง
+- ตรวจแล้ว: Rust 453 test, หน้าจอ 687 test และแอปที่ build แล้วบนเครื่องนี้แสดงผู้ดูแลถูกครบ 7 เครื่องมือ reviewer ให้ PASS
+- ยังไม่ได้ลองกับ Scoop และ Chocolatey ของจริง เพราะเครื่องนี้ไม่ได้ติดตั้ง
